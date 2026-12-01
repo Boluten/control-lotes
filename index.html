@@ -254,7 +254,7 @@ button.danger{background:transparent;border-color:var(--bad);color:var(--bad);mi
     </div>
     <div class="card" id="copia">
       <h3>Copia de seguridad</h3>
-      <p class="hint">Exporta todos los lotes, semanas y tamaños de bote a un archivo .json, o carga un archivo como <span class="mono">datos-2026-11-23.json</span>.</p>
+      <p class="hint">Exporta todos los lotes, semanas y tamaños de bote a un archivo .json, o carga un archivo de stock o de entradas (<span class="mono">datos-entradas-…json</span>, que completa el lote del proveedor y el albarán).</p>
       <div class="row"><button class="primary" id="cp-exp">Exportar datos</button><label class="lblbtn gho" for="cp-file" role="button" id="cp-imp">Importar datos</label></div>
       <input type="file" id="cp-file" accept=".json,application/json" class="vh">
       <div id="cp-box" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -1498,7 +1498,7 @@ function bindSemana(){
       else toast('No se pudo copiar. Usa Descargar Excel.')}})}
 
 /* ================= COPIA DE SEGURIDAD: exportar e importar .json ================= */
-var CP={obj:null,name:'',busy:false};
+var CP={obj:null,name:'',busy:false,mode:'stock'};
 var LOTE_CAMPOS=['lote','cliente','articulo','marca','tipo','fecha','cad','stock','inicial','inicioUso','loteProv','albaran'];
 function cpBox(h){$('#cp-box').innerHTML=h}
 function sinId(o){var c=Object.assign({},o);delete c.id;return c}
@@ -1512,19 +1512,67 @@ async function onCopiaFile(){
   var f=this.files&&this.files[0];this.value='';if(!f)return;
   try{
     var o=JSON.parse(await f.text());
+    if(o&&o.app==='control-lotes'&&o.tipo==='entradas'&&Array.isArray(o.entradas)){
+      var en=o.entradas.filter(function(x){return x&&typeof x.lote==='string'&&x.lote.trim()});
+      if(!en.length)throw new Error('El archivo no trae ninguna entrada.');
+      CP.obj=o;CP.mode='entradas';CP.name=f.name;CP.total=en.length;
+      CP.hits=en.filter(function(x){return S.lotes.has(docId(x.lote.trim()))});renderCopia();return}
+    CP.mode='stock';
+    if(o&&o.app==='control-lotes'&&o.tipo==='datos-entradas'){
+      var en=(Array.isArray(o.entradas)?o.entradas:[]).filter(function(x){return x&&typeof x.lote==='string'&&x.lote.trim()});
+      if(!en.length)throw new Error('El archivo no trae entradas.');
+      CP.obj=o;CP.mode='entradas';CP.en=en;CP.name=f.name;renderCopia();return}
+    CP.mode='stock';
     if(!o||o.app!=='control-lotes'||!Array.isArray(o.lotes))throw new Error('Ese archivo no es una carga de esta app.');
     var ok=o.lotes.filter(function(l){return l&&typeof l.lote==='string'&&l.lote.trim()&&isFinite(Number(l.stock))});
     if(!ok.length)throw new Error('El archivo no trae ningún lote válido.');
     if(ok.length>2000)throw new Error('El archivo trae demasiados lotes (máximo 2.000).');
     CP.obj=o;CP.ok=ok;CP.name=f.name;renderCopia()}
   catch(e){CP.obj=null;cpBox('<div class="msg bad">'+esc(e&&e.message||'No se pudo leer el archivo.')+'</div>')}}
+function matchEntradas(){
+  var hit=[],sin=0;CP.en.forEach(function(e){var l=S.byKey.get(lk(e.lote));if(l)hit.push({l:l,e:e});else sin++});
+  var cambia=hit.filter(function(h){return (h.e.loteProv&&h.e.loteProv!==(h.l.loteProv||''))||(h.e.albaran&&h.e.albaran!==(h.l.albaran||''))});
+  return {hit:hit,sin:sin,cambia:cambia}}
 function renderCopia(){
   if(!CP.obj){cpBox('');return}
+  if(CP.mode==='entradas'){
+    var m=matchEntradas();
+    cpBox('<div class="msg ok"><b class="mono">'+esc(CP.name)+'</b>: '+CP.en.length+' entradas. Coinciden con <b>'+m.hit.length+'</b> de tus '+S.lotes.size+' lotes; hay que completar el lote del proveedor y el albarán en <b>'+m.cambia.length+'</b>. No cambia el stock ni nada más.</div>'+
+      '<div class="row"><button class="primary" id="cp-go"'+((S.db&&m.cambia.length)?'':' disabled')+'>Completar lotes</button><button class="ghost" id="cp-no">Cancelar</button></div>');return}
+  if(CP.mode==='entradas'){
+    cpBox('<div class="msg warn"><b class="mono">'+esc(CP.name)+'</b>: '+CP.total+' entradas, de las que <b>'+CP.hits.length+'</b> coinciden con lotes del stock actual. Se completa el <b>lote del proveedor</b> y el <b>albarán</b> de esos lotes. No cambia ningún stock y no se pisa lo que ya tengan escrito.</div>'+
+      '<div class="row"><button class="primary" id="cp-go"'+(S.db?'':' disabled')+'>Completar datos de los lotes</button><button class="ghost" id="cp-no">Cancelar</button></div>');return}
   var comp=CP.obj.tipo==='copia-completa';
   cpBox('<div class="msg warn"><b class="mono">'+esc(CP.name)+'</b>: '+CP.ok.length+' lotes'+(comp?', '+((CP.obj.semanas||[]).length)+' semanas':'')+'. Al importar se <b>sustituye el stock actual</b> ('+S.lotes.size+' lotes). El historial de movimientos se conserva.</div>'+
     '<div class="row"><button class="primary" id="cp-go"'+(S.db?'':' disabled')+'>Importar y sustituir el stock</button><button class="ghost" id="cp-no">Cancelar</button></div>')}
-async function importarDatos(){
+async function completarEntradas(){
   if(!CP.obj||CP.busy||!S.db)return;CP.busy=true;
+  var m=matchEntradas(),n=0;
+  try{
+    for(var i=0;i<m.cambia.length;i++){
+      var h=m.cambia[i],p={};
+      if(h.e.loteProv)p.loteProv=h.e.loteProv;if(h.e.albaran)p.albaran=h.e.albaran;
+      await S.db.doc('lotes/'+h.l.id).update(p);n++;
+      cpBox('<div class="msg ok">Completando… '+n+' de '+m.cambia.length+'</div>')}
+    CP.obj=null;cpBox('<div class="msg ok">Completados <b>'+n+'</b> lotes con lote del proveedor y albarán.</div>');toast('Lotes completados: '+n)}
+  catch(e){cpBox('<div class="msg bad">Se completaron '+n+' lotes y falló: '+esc(e&&e.message||e)+'. Vuelve a cargar el archivo.</div>')}
+  CP.busy=false}
+async function importarDatos(){
+  if(CP.mode==='entradas')return completarEntradas();
+  if(!CP.obj||CP.busy||!S.db)return;CP.busy=true;
+  if(CP.mode==='entradas'){
+    var u=0,hits=CP.hits||[];
+    try{
+      for(var q=0;q<hits.length;q++){
+        var x=hits[q],id=docId(x.lote.trim()),l=S.lotes.get(id),pt={};
+        if(!l)continue;
+        if(x.loteProv&&!l.loteProv)pt.loteProv=String(x.loteProv);
+        if(x.albaran&&!l.albaran)pt.albaran=String(x.albaran);
+        if(Object.keys(pt).length){await S.db.doc('lotes/'+id).update(pt);u++}
+        if(q%10===0)cpBox('<div class="msg ok">Completando… '+q+' de '+hits.length+'</div>')}
+      CP.obj=null;cpBox('<div class="msg ok">Datos completados en <b>'+u+'</b> lotes'+(u<hits.length?'; los otros '+(hits.length-u)+' ya los tenían':'')+'.</div>');toast('Datos completados en '+u+' lotes')}
+    catch(e){cpBox('<div class="msg bad">Se completaron '+u+' lotes y falló: '+esc(e&&e.message||e)+'. Vuelve a importar el archivo.</div>')}
+    CP.busy=false;return}
   var ok=CP.ok,comp=CP.obj.tipo==='copia-completa',keep={},n=0;
   try{
     for(var i=0;i<ok.length;i++){
@@ -1585,5 +1633,4 @@ init();
 })();
 </script>
 
-</body>
-</html>
+</body></html>

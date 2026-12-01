@@ -1228,7 +1228,7 @@ function semLoad(){
   sem.loaded=true;
   if(doc){
     (doc.zonas||[]).forEach(function(z){(z.lotes||[]).forEach(function(s){
-      var l=S.byKey.get(lk(s.lote)),d={loteProv:s.loteProv||'',albaran:s.albaran||'',inicioUso:s.inicioUso||''};
+      var l=S.byKey.get(lk(s.lote)),d={};['loteProv','albaran','inicioUso'].forEach(function(k){if(s[k])d[k]=s[k]});
       if(l){sem.sel[l.id]=true;sem.zona[l.id]=z.k;sem.det[l.id]=d}
       else{var key='snap:'+s.lote;sem.snap[key]={k:z.k,lot:s};sem.det[key]=d}})})}
   else{S.lotes.forEach(function(l){if(zonaDe(l)&&+l.stock>0&&+l.inicial>0&&+l.stock<+l.inicial)sem.sel[l.id]=true})}}
@@ -1406,7 +1406,12 @@ async function svgToPng(svg,scale){
 
 /* ----- ensayo de trazabilidad ----- */
 var ENS_H=['SEMANA','ZONA','TINTA','MARCA','PROVEEDOR','LOTE INTERNO','LOTE FABRICANTE','ALBARAN','CANTIDAD ENTRADA','FECHA ENTRADA','INICIO USO','CADUCIDAD'];
-function ensDoc(){return S.semanas.find(function(x){return x.semana===S.ens})}
+function ensDoc(){
+  var d=S.semanas.find(function(x){return x.semana===S.ens});if(!d)return d;
+  var c=JSON.parse(JSON.stringify(d));
+  (c.zonas||[]).forEach(function(z){(z.lotes||[]).forEach(function(l){var cur=S.byKey.get(lk(l.lote));if(!cur)return;
+    ['loteProv','albaran','inicioUso'].forEach(function(k){if(!l[k]&&cur[k])l[k]=cur[k]})})});
+  return c}
 function ensRows(d){var r=[];(d.zonas||[]).forEach(function(z){(z.lotes||[]).forEach(function(l){
   r.push([d.semana,z.n,l.articulo,l.marca,l.cliente,l.lote,l.loteProv||'',l.albaran||'',l.inicial==null?'':l.inicial,l.fecha||'',l.inicioUso||'',l.cad||''])})});return r}
 function ensLot(l,fin){

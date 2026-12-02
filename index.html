@@ -280,6 +280,10 @@ button.danger{background:transparent;border-color:var(--bad);color:var(--bad);mi
 
   <!-- SEMANA -->
   <section id="v-semana" style="display:none;flex-direction:column;gap:12px">
+
+    <div class="seg" id="w-mode"><button data-wm="mq" aria-pressed="true">Por máquina</button><button data-wm="sem" aria-pressed="false">Semana completa</button></div>
+    <div id="w-mq" style="display:flex;flex-direction:column;gap:12px"></div>
+    <div id="w-old" style="display:none;flex-direction:column;gap:12px">
     <div class="card">
       <h3>Etiqueta semanal</h3>
       <p class="hint">Marca los lotes que están en uso en cada zona. La etiqueta lleva un único QR que abre la semana con los lotes, albaranes y fechas. Vienen marcados los lotes ya empezados.</p>
@@ -293,6 +297,7 @@ button.danger{background:transparent;border-color:var(--bad);color:var(--bad);mi
       <div class="f"><label for="w-q">Buscar un lote en todas las semanas</label><input id="w-q" type="search" placeholder="Lote interno, lote del fabricante o albarán" autocomplete="off"></div>
       <div class="list" id="w-list"></div>
     </div>
+      </div>
   </section>
 
   <!-- ENSAYO DE TRAZABILIDAD -->
@@ -380,7 +385,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){window.add
 'use strict';
 /* ----- generador de QR (corrección M, versiones 1 a 10, modo byte) ----- */
 var QR=(function(){
-  var ECC=[0,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28], NB=[0,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10];
+  var ECC=[0,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28], NB=[0,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16,17,17,18,20,21,23,25,26,28,29,31,33,35,37,38,40,43,45,47,49];
   function rawModules(v){var r=(16*v+128)*v+64;if(v>=2){var n=Math.floor(v/7)+2;r-=(25*n-10)*n-55;if(v>=7)r-=36}return r}
   function dataCw(v){return Math.floor(rawModules(v)/8)-ECC[v]*NB[v]}
   var EXP=[],LOG=[];
@@ -389,13 +394,13 @@ var QR=(function(){
   function rsGen(d){var g=[1],i,j;for(i=0;i<d;i++){var n=[];for(j=0;j<=g.length;j++)n.push(0);for(j=0;j<g.length;j++){n[j]^=g[j];n[j+1]^=gmul(g[j],EXP[i])}g=n}return g}
   function rsRem(data,gen){var d=gen.length-1,r=[],i;for(i=0;i<d;i++)r.push(0);
     data.forEach(function(b){var f=b^r.shift();r.push(0);for(i=0;i<d;i++)r[i]^=gmul(gen[i+1],f)});return r}
-  function alignPos(v,size){if(v===1)return [];var n=Math.floor(v/7)+2,step=Math.ceil((v*4+4)/(n*2-2))*2,res=[6];
+  function alignPos(v,size){if(v===1)return [];var n=Math.floor(v/7)+2,step=v===32?26:Math.ceil((v*4+4)/(n*2-2))*2,res=[6];
     for(var p=size-7;res.length<n;p-=step)res.splice(1,0,p);return res}
 
   function encode(text){
     var bytes=Array.prototype.slice.call(new TextEncoder().encode(text)),v;
-    for(v=1;v<=16;v++){if(4+(v<=9?8:16)+bytes.length*8<=dataCw(v)*8)break}
-    if(v>16)throw new Error('Texto demasiado largo para el QR');
+    for(v=1;v<=40;v++){if(4+(v<=9?8:16)+bytes.length*8<=dataCw(v)*8)break}
+    if(v>40)throw new Error('Texto demasiado largo para el QR');
     var bits=[];function put(val,len){for(var i=len-1;i>=0;i--)bits.push((val>>>i)&1)}
     put(4,4);put(bytes.length,v<=9?8:16);bytes.forEach(function(b){put(b,8)});
     var cap=dataCw(v)*8;put(0,Math.min(4,cap-bits.length));while(bits.length%8)bits.push(0);
@@ -470,7 +475,7 @@ var ALIAS={'SUN CHEMICAL':['sun chemical','sunchemical','sun'],'SIEGWERK':['sieg
  'CROMACOLOR':['cromacolor','croma color'],'WEIBULGER':['weibulger'],'ASG':['asg']};
 
 var S={tab:'registrar',modo:'salida',db:null,dl:null,ready:false,lotes:new Map(),byKey:new Map(),movs:[],
-  rows:[],ent:{},entManual:{},filtro:'todos',q:'',botes:{},scan:null,etq:{},etqQ:'',etqSize:'m',semanas:[],semReady:false,sem:null,ens:null,wq:''};
+  rows:[],ent:{},entManual:{},filtro:'todos',q:'',botes:{},scan:null,etq:{},etqQ:'',etqSize:'m',semanas:[],semReady:false,etqs:[],etqReady:false,sem:null,ens:null,wq:''};
 
 /* ---------- utilidades ---------- */
 var $=function(s){return document.querySelector(s)};
@@ -1162,7 +1167,7 @@ function bind(){
       if(k==='articulo'||k==='marca'){var c=CAT.combos.find(function(x){return (!S.ent.cliente||x.c===S.ent.cliente)&&((k==='articulo'&&x.a===v)||(k==='marca'&&x.m===v))});
         if(c){if(k==='articulo'&&!S.ent.marca){S.ent.marca=c.m;$('#e-marca').value=c.m}if(!S.ent.tipo&&c.t){S.ent.tipo=c.t;$('#e-tipo').value=c.t}}}}
     if(k==='fecha'||k==='marca'||k==='articulo'||k==='cliente')autoEnt();else{updateCadHint();validateEnt()}})});
-  bindScan();bindEtq();bindSemana();bindCopia();
+  bindScan();bindEtq();bindSemana();bindMq();bindCopia();
   $('#scan-file').addEventListener('change',onScanFile);
   $('#scan-gal').addEventListener('change',onScanFile);
   /* stock */
@@ -1256,6 +1261,7 @@ function semRow(e){
   return h+'</div>'}
 
 function renderSemana(){
+  renderMq();
   var host=$('#w-zonas');if(!host)return;
   if(!S.sem)S.sem=newSem(albaranSem(today()));
   var sem=S.sem;
@@ -1352,55 +1358,273 @@ async function guardarSemana(){
   }catch(err){toast('No se pudo guardar: '+(err&&err.message||err))}
   updateSemSave()}
 
+/* ================= ETIQUETAS POR MÁQUINA: gama, lotes y revisiones (A, B, C…) ================= */
+var MZONAS=[{k:'blanco',n:'BLANCO'},{k:'osf',n:'OSF · B C M Y'},{k:'iso',n:'ISO · DH'}];
+var MAQS=[{c:'R7',n:'Rapida 7'},{c:'R5',n:'Rapida 5'}];
+var GAMAS=[{n:'NUTRIPACK',t:'CONVENCIONAL',re:/NUTRIPACK/},{n:'SUNPAK',t:'CONVENCIONAL',re:/SUNPAK/},{n:'STARLUXE',t:'UV',re:/STARLUXE/},{n:'OSF',t:'UV',re:/^OSF$/},{n:'LITHO PACK',t:'UV',re:/^(LITHO PACK|SP)$/}];
+var MQ={sem:'',m:{},prev:null,del:null,mode:'mq',n:2};
+function gamaDef(n){return GAMAS.find(function(g){return g.n===n})}
+function mqSt(c){return MQ.m[c]||(MQ.m[c]={gama:'',sel:{},uso:{},key:'',desde:'',free:{}})}
+function mqId(sem,c,g){return docId(sem+'_'+c+'_'+String(g).replace(/\s+/g,''))}
+function mqDoc(c,g){return S.etqs.find(function(x){return x.id===mqId(MQ.sem,c,g)})}
+function mqLot(code){return S.byKey.get(lk(code))}
+function mqStarted(l){return +l.inicial>0&&+l.stock<+l.inicial}
+/* lotes candidatos de cada zona para una gama (con stock), los de caducidad más próxima primero */
+function mqCands(zk,g){
+  var out=[];
+  S.lotes.forEach(function(l){
+    if(!(+l.stock>0))return;
+    var a=String(l.articulo||'').toUpperCase(),m=String(l.marca||'').toUpperCase(),tipoOk=!l.tipo||l.tipo===g.t,ok=false;
+    if(zk==='osf')ok=g.re.test(m)&&!!colorLetra(a);
+    else if(zk==='blanco')ok=/BLANCO/.test(a)&&tipoOk;
+    else if(zk==='oros')ok=(String(l.cliente||'').toUpperCase()==='ASG'||/^ORO\b/.test(a))&&tipoOk;
+    else if(zk==='p877')ok=/\b877\b/.test(a)&&tipoOk;
+    else if(zk==='iso')ok=String(l.cliente||'').toUpperCase()==='DRUCK AND CHEMIE';
+    if(ok)out.push(l)});
+  out.sort(function(a,b){return String(a.cad||'9999').localeCompare(String(b.cad||'9999'))||natKey(a.lote,b.lote)});
+  return out}
+/* propuesta inicial: lo ya empezado; en colores, un lote por cada B C M Y */
+function mqPropose(zk,g){
+  if(zk==='blanco')return [];
+  var c=mqCands(zk,g).filter(mqStarted);
+  if(zk==='osf')return ['B','C','M','Y'].map(function(L){return (c.filter(function(l){return colorLetra(l.articulo)===L})[0]||{}).lote}).filter(Boolean);
+  return c.map(function(l){return l.lote})}
+function mqLast(doc){return doc&&doc.revs&&doc.revs.length?doc.revs[doc.revs.length-1]:null}
+function mqLoad(c){
+  var st=mqSt(c),key=MQ.sem+'|'+st.gama;if(!st.gama||st.key===key)return;
+  st.key=key;st.desde=today();st.sel={};st.uso={};
+  var g=gamaDef(st.gama),last=mqLast(mqDoc(c,st.gama));
+  if(last)last.zonas.forEach(function(z){st.sel[z.k]=z.lotes.map(function(l){return l.lote});z.lotes.forEach(function(l){if(l.inicioUso)st.uso[l.lote]=l.inicioUso})});
+  else MZONAS.forEach(function(z){st.sel[z.k]=mqPropose(z.k,g)})}
+function mqSnap(c,code){
+  var st=mqSt(c),l=mqLot(code);
+  if(l){var mv=movInfo(l);
+    return {lote:l.lote,articulo:l.articulo||'',marca:l.marca||'',cliente:l.cliente||'',tipo:l.tipo||'',loteProv:l.loteProv||mv.loteProv||'',albaran:l.albaran||mv.albaran||'',
+      inicial:l.inicial==null?null:Number(l.inicial),fecha:l.fecha||'',inicioUso:st.uso[code]||l.inicioUso||mv.inicioUso||'',cad:l.cad||''}}
+  var doc=mqDoc(c,st.gama),f=null;
+  (doc&&doc.revs||[]).forEach(function(r){r.zonas.forEach(function(z){z.lotes.forEach(function(x){if(x.lote===code)f=Object.assign({},x)})})});
+  if(f&&st.uso[code])f.inicioUso=st.uso[code];return f}
+function mqZonas(c){
+  var st=mqSt(c);
+  return MZONAS.map(function(z){
+    var ls=(st.sel[z.k]||[]).map(function(code){return mqSnap(c,code)}).filter(Boolean);
+    ls.sort(function(a,b){return natKey(a.lote,b.lote)});
+    return {k:z.k,n:z.n,lotes:ls}}).filter(function(z){return z.lotes.length})}
+function mqCodes(zonas){var r=[];zonas.forEach(function(z){z.lotes.forEach(function(l){r.push(z.k+':'+l.lote)})});return r.sort().join('|')}
+function mqCambios(prev,zonas){
+  var out=[];if(!prev)return out;
+  zonas.forEach(function(z){
+    var pz=prev.zonas.find(function(x){return x.k===z.k}),old=pz?pz.lotes:[];
+    z.lotes.forEach(function(l){
+      if(old.some(function(o){return o.lote===l.lote}))return;
+      var lt=z.k==='osf'?colorLetra(l.articulo):'',antes=old.filter(function(o){return !z.lotes.some(function(n){return n.lote===o.lote})&&(!lt||colorLetra(o.articulo)===lt)}).map(function(o){return o.lote});
+      out.push({lote:l.lote,articulo:l.articulo,antes:antes})})});
+  return out}
+function mqLetra(i){return String.fromCharCode(65+Math.min(i,25))}
+/* documento listo para la etiqueta de una revisión */
+function mqLabel(doc,i){
+  var r=doc.revs[i],prev=i>0?doc.revs[i-1]:null,hl={},old={},z=JSON.parse(JSON.stringify(r.zonas)).filter(function(q){return MZONAS.some(function(m){return m.k===q.k})});
+  if(prev){prev.zonas.forEach(function(q){q.lotes.forEach(function(l){old[l.lote]=1})});r.zonas.forEach(function(q){q.lotes.forEach(function(l){if(!old[l.lote])hl[l.lote]=1})})}
+  z.forEach(function(q){q.lotes.forEach(function(l){var cur=S.byKey.get(lk(l.lote));if(!cur)return;
+    ['loteProv','albaran'].forEach(function(k){if(!l[k]&&cur[k])l[k]=cur[k]})})});
+  return {semana:doc.semana,maq:doc.maq,gama:doc.gama,rev:r.rev,desde:r.desde,esRev:i>0,zonas:z,hl:hl,cambios:r.cambios||[],creado:r.creado,actualizado:r.creado}}
+
+function mqBlock(m){
+  var st=mqSt(m.c),h='<div class="zona"><header><h3>'+esc(m.n)+'</h3><span class="hint" id="mq-st-'+m.c+'"></span></header>';
+  h+='<div class="f"><label for="mq-g-'+m.c+'">Gama de tinta</label><select id="mq-g-'+m.c+'" data-mqg="'+m.c+'"><option value="">Elige la gama…</option>'+
+    GAMAS.map(function(g){return '<option'+(g.n===st.gama?' selected':'')+'>'+esc(g.n)+'</option>'}).join('')+'</select></div>';
+  if(!st.gama)return h+'<p class="hint">Elige la gama que usa esta máquina.</p></div>';
+  var g=gamaDef(st.gama),doc=mqDoc(m.c,st.gama),last=mqLast(doc),zonas=mqZonas(m.c),n=0;zonas.forEach(function(z){n+=z.lotes.length});
+  var same=last&&mqCodes(zonas)===mqCodes(last.zonas),nuevo=!last,letra=nuevo?'A':same?last.rev:mqLetra(doc.revs.length),cam=(last&&!same)?mqCambios(last,zonas):[],camSet={};
+  cam.forEach(function(c){camSet[c.lote]=1});
+  MZONAS.forEach(function(z){
+    var sel=st.sel[z.k]||[],cands=mqCands(z.k,g).filter(function(l){return sel.indexOf(l.lote)<0});
+    h+='<div class="zona" style="background:var(--bg)"><header><h3>'+esc(z.k==='osf'?'B C M Y · '+g.n:z.n)+'</h3><span class="hint">'+sel.length+(sel.length===1?' lote':' lotes')+'</span></header>';
+    sel.forEach(function(code){
+      var l=mqLot(code),sn=mqSnap(m.c,code)||{lote:code,articulo:'',marca:''},uso=st.uso[code]||(l&&l.inicioUso)||'';
+      h+='<div class="zlot"><div class="row" style="justify-content:space-between;gap:8px"><span><b class="mono">'+esc(code)+'</b> <small>'+esc((sn.articulo||'')+(l?' · stock '+fmt(l.stock)+' '+uni(l):' · sin stock'))+'</small>'+(camSet[code]?' <span class="pill ent">cambio</span>':'')+'</span>'+
+        '<button class="ghost" style="min-height:38px;padding:4px 12px" data-mqdel="'+m.c+'|'+z.k+'|'+esc(code)+'" aria-label="Quitar '+esc(code)+'">✕</button></div>'+
+        '<div class="f"><label for="mq-u-'+m.c+'-'+esc(String(code).replace(/[^A-Za-z0-9]/g,'_'))+'">Comienzo de uso</label><input type="date" id="mq-u-'+m.c+'-'+esc(String(code).replace(/[^A-Za-z0-9]/g,'_'))+'" data-mquso="'+m.c+'|'+esc(code)+'" value="'+esc(uso)+'"></div></div>'});
+    if(!sel.length)h+='<p class="hint">Ningún lote en esta zona.</p>';
+    h+='<div class="row"><select data-mqadd="'+m.c+'|'+z.k+'" style="flex:1;min-width:0" aria-label="Añadir lote a '+esc(z.n)+'"><option value="">Añadir lote…</option>'+
+      cands.map(function(l){return '<option value="'+esc(l.lote)+'">'+esc(l.lote+' · '+(z.k==='osf'?colorLetra(l.articulo)+' ':'')+l.articulo+' · '+fmt(l.stock)+' '+uni(l)+(l.cad?' · cad '+dmy(l.cad):''))+'</option>'}).join('')+'</select></div>';
+    h+='<div class="row"><input class="mono" data-mqfree="'+m.c+'|'+z.k+'" list="dl-lotes" placeholder="u otro lote cualquiera" autocomplete="off" style="flex:1;min-width:0" value="'+esc(st.free[z.k]||'')+'"><button class="ghost" data-mqfreeadd="'+m.c+'|'+z.k+'">Añadir</button></div></div>'});
+  var okSem=/^\d{2}SEM\d{1,2}$/.test(MQ.sem);
+  if(nuevo)h+='<div class="msg ok">Etiqueta nueva: se guardará como <b>rev A</b>.</div>';
+  else if(same)h+='<div class="msg ok"><b>Rev '+esc(last.rev)+'</b> vigente desde '+dmy(last.desde)+'. Si cambias algún lote, se creará la <b>rev '+mqLetra(doc.revs.length)+'</b>.</div>';
+  else h+='<div class="msg warn">Hay cambios: se guardará como <b>rev '+letra+'</b>'+(cam.length?' ('+cam.map(function(c){return esc(c.lote)}).join(', ')+')':'')+'.</div>'+
+    '<div class="f"><label for="mq-d-'+m.c+'">Vigente desde</label><input type="date" id="mq-d-'+m.c+'" data-mqdesde="'+m.c+'" value="'+esc(st.desde)+'"></div>';
+  if(!nuevo&&same)h+='<div class="row"><button class="primary" data-mqview="'+m.c+'">Ver etiqueta rev '+esc(last.rev)+'</button></div>';
+  else h+='<button class="primary big" data-mqsave="'+m.c+'"'+((S.db&&okSem&&n)?'':' disabled')+'>Guardar rev '+letra+' y generar etiqueta</button>';
+  return h+'</div>'}
+
+function mqPreview(){
+  if(!MQ.prev)return '';
+  var doc=S.etqs.find(function(x){return x.id===MQ.prev.id});if(!doc)return '';
+  var i=Math.min(MQ.prev.i,doc.revs.length-1),d=mqLabel(doc,i);
+  return '<div class="card" id="mq-prev"><div class="row" style="justify-content:space-between"><b class="num" style="font-size:1.6rem;line-height:1.1">'+esc(doc.semana)+' · '+esc(doc.maq)+'</b><span class="hint">'+esc(doc.gama)+'</span></div>'+
+    '<div class="chips">'+doc.revs.map(function(r,k){return '<button class="chip" data-mqrev="'+k+'" aria-pressed="'+(k===i)+'"'+(k===i?' style="background:var(--ink);color:var(--bg)"':'')+'>Rev '+esc(r.rev)+' · '+dmy(r.desde)+'</button>'}).join('')+'</div>'+
+    '<div class="lblprev">'+(function(){try{return etiquetaSvg(d)}catch(e){return '<p class="hint">Hay demasiados lotes para un solo QR. Quita alguno.</p>'}})()+'</div>'+
+    '<div class="row"><button class="primary" data-mqpng="1">Descargar etiqueta PNG</button><button class="ghost" data-mqprint="1">Imprimir</button><label class="copies" for="mq-n">Copias <input id="mq-n" type="number" min="1" max="24" inputmode="numeric" value="'+MQ.n+'"></label></div>'+
+    '<p class="hint">PNG de 840 × 544 px (105 × 68 mm a 203 ppp): imprímelo al 100 %. '+qrInfo(d)+'</p>'+
+    '<div class="row"><button class="ghost" data-mqclose="1">Cerrar</button></div></div>'}
+function mqList(){
+  var l=S.etqs.slice().sort(function(a,b){return semKey(b.semana)-semKey(a.semana)||String(a.maq).localeCompare(b.maq)});
+  var h='<div class="card"><h3>Etiquetas guardadas</h3>';
+  if(!l.length)return h+'<p class="hint">Todavía no hay etiquetas por máquina.</p></div>';
+  return h+'<div class="list">'+l.map(function(d){var r=mqLast(d);
+    return '<div class="item"><div class="a"><b class="num" style="font-size:1.3rem;line-height:1.1">'+esc(d.semana)+' · '+esc(d.maq)+'</b><small>'+esc(d.gama)+' · rev '+esc(r?r.rev:'?')+' · '+d.revs.length+(d.revs.length===1?' revisión':' revisiones')+'</small></div><div class="q"></div><div class="foot">'+
+      (MQ.del===d.id?'<span class="hint">¿Eliminar esta etiqueta y sus revisiones?</span><span class="row" style="gap:8px"><button class="danger" data-mqdelok="'+esc(d.id)+'">Sí, eliminar</button><button class="ghost" style="min-height:38px;padding:6px 12px" data-mqdelno="1">No</button></span>':
+      '<button class="ghost" style="min-height:38px;padding:6px 12px" data-mqopen="'+esc(d.id)+'">Ver</button><button class="ghost" style="min-height:38px;padding:6px 12px" data-mqedit="'+esc(d.id)+'">Editar</button><button class="danger" data-mqdelq="'+esc(d.id)+'">Eliminar</button>')+'</div></div>'}).join('')+'</div></div>'}
+function renderMq(){
+  var host=$('#w-mq');if(!host)return;
+  if(!S.ready||(S.db&&!S.etqReady)){host.innerHTML='<div class="empty">Cargando…</div>';return}
+  if(!MQ.sem)MQ.sem=albaranSem(today());
+  var h='<div class="card"><h3>Etiquetas por máquina</h3><p class="hint">Elige la gama de cada máquina. Vienen los colores y el alcohol/aditivo ya empezados; los blancos los añades tú. Si cambias un lote durante la semana, se crea la revisión siguiente (A, B, C…).</p>'+
+    '<div class="f"><label for="mq-sem">Semana</label><input id="mq-sem" class="mono" autocomplete="off" autocapitalize="characters" placeholder="26SEM49" value="'+esc(MQ.sem)+'"></div></div>';
+  MAQS.forEach(function(m){mqLoad(m.c);h+=mqBlock(m)});
+  host.innerHTML=h+mqPreview()+mqList()}
+async function mqGuardar(c){
+  var st=mqSt(c),m=MAQS.find(function(x){return x.c===c});
+  if(!S.db||!st.gama||!/^\d{2}SEM\d{1,2}$/.test(MQ.sem))return;
+  var zonas=mqZonas(c);if(!zonas.length)return;
+  var id=mqId(MQ.sem,c,st.gama),doc=mqDoc(c,st.gama),now=Date.now(),last=mqLast(doc),n;
+  try{
+    if(last&&mqCodes(zonas)===mqCodes(last.zonas)){MQ.prev={id:id,i:doc.revs.length-1};renderMq();return}
+    var rev={rev:mqLetra(doc?doc.revs.length:0),desde:st.desde||today(),creado:now,zonas:zonas,cambios:mqCambios(last,zonas)};
+    var nd=doc?JSON.parse(JSON.stringify(doc)):{semana:MQ.sem,maq:m.n,mc:c,gama:st.gama,revs:[],creado:now};
+    delete nd.id;nd.revs.push(rev);nd.actualizado=now;
+    await S.db.doc('etiquetas/'+id).set(nd);
+    nd.id=id;S.etqs=S.etqs.filter(function(x){return x.id!==id}).concat([nd]);
+    /* el comienzo de uso que has puesto queda en el lote */
+    zonas.forEach(function(z){z.lotes.forEach(function(l){var lot=mqLot(l.lote);if(lot&&l.inicioUso&&l.inicioUso!==(lot.inicioUso||''))S.db.doc('lotes/'+lot.id).update({inicioUso:l.inicioUso})})});
+    MQ.prev={id:id,i:nd.revs.length-1};toast(m.n+': rev '+rev.rev+' guardada');renderMq();
+    var pv=$('#mq-prev');if(pv)pv.scrollIntoView({behavior:'smooth',block:'start'})}
+  catch(e){toast('No se pudo guardar: '+(e&&e.message||e))}}
+async function mqDescargar(kind){
+  if(!MQ.prev||!S.dl){toast('La descarga no está disponible en esta vista.');return}
+  var doc=S.etqs.find(function(x){return x.id===MQ.prev.id});if(!doc)return;
+  var d=mqLabel(doc,Math.min(MQ.prev.i,doc.revs.length-1)),base=d.semana+'-'+doc.mc+'-'+String(d.gama).replace(/\s+/g,'')+'-rev'+d.rev;
+  try{
+    if(kind==='png'){await S.dl.save({filename:'etiqueta-'+base+'.png',data:await svgToPng(etiquetaSvg(d))});toast('Etiqueta descargada')}
+    else{var n=Math.max(1,Math.min(24,parseInt(MQ.n,10)||2));await S.dl.save({filename:'etiquetas-'+base+'.html',data:etiquetaHtml(d,n)});toast('Página de etiquetas descargada')}}
+  catch(e){if(!e||e.code!=='declined')toast('No se pudo descargar: '+(e&&e.message||e))}}
+function mqAdd(c,zk,code){
+  var l=mqLot(String(code||'').trim());if(!l){toast('No encuentro ese lote en el stock.');return}
+  var st=mqSt(c),a=st.sel[zk]=st.sel[zk]||[];
+  if(a.indexOf(l.lote)<0)a.push(l.lote);
+  if(!st.uso[l.lote]&&!l.inicioUso&&!movInfo(l).inicioUso)st.uso[l.lote]=today();
+  st.free[zk]='';renderMq()}
+function bindMq(){
+  var host=$('#w-mq');
+  $('#w-mode').addEventListener('click',function(ev){var b=ev.target.closest('button[data-wm]');if(!b)return;MQ.mode=b.dataset.wm;applyMode()});
+  host.addEventListener('input',function(ev){var el=ev.target;
+    if(el.id==='mq-n')MQ.n=el.value;
+    if(el.dataset.mqfree){var p=el.dataset.mqfree.split('|');mqSt(p[0]).free[p[1]]=el.value}});
+  host.addEventListener('change',function(ev){var el=ev.target,p;
+    if(el.id==='mq-sem'){MQ.sem=semNorm(el.value);MAQS.forEach(function(m){mqSt(m.c).key=''});renderMq();return}
+    if(el.dataset.mqg!=null){var st=mqSt(el.dataset.mqg);st.gama=el.value;st.key='';renderMq();return}
+    if(el.dataset.mqadd&&el.value){p=el.dataset.mqadd.split('|');mqAdd(p[0],p[1],el.value);return}
+    if(el.dataset.mquso){p=el.dataset.mquso.split('|');mqSt(p[0]).uso[p[1]]=el.value;renderMq();return}
+    if(el.dataset.mqdesde){mqSt(el.dataset.mqdesde).desde=el.value;return}});
+  host.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&ev.target.dataset&&ev.target.dataset.mqfree){ev.preventDefault();var p=ev.target.dataset.mqfree.split('|');mqAdd(p[0],p[1],ev.target.value)}});
+  host.addEventListener('click',function(ev){
+    var b=ev.target.closest('button');if(!b)return;var d=b.dataset,p;
+    if(d.mqdel){p=d.mqdel.split('|');var st=mqSt(p[0]);st.sel[p[1]]=(st.sel[p[1]]||[]).filter(function(x){return x!==p[2]});renderMq()}
+    else if(d.mqfreeadd){p=d.mqfreeadd.split('|');mqAdd(p[0],p[1],mqSt(p[0]).free[p[1]])}
+    else if(d.mqsave)mqGuardar(d.mqsave);
+    else if(d.mqview){var st2=mqSt(d.mqview);MQ.prev={id:mqId(MQ.sem,d.mqview,st2.gama),i:99};renderMq()}
+    else if(d.mqrev!=null){MQ.prev.i=+d.mqrev;renderMq()}
+    else if(d.mqpng)mqDescargar('png');
+    else if(d.mqprint)mqDescargar('print');
+    else if(d.mqclose){MQ.prev=null;renderMq()}
+    else if(d.mqopen){MQ.prev={id:d.mqopen,i:99};renderMq();var pv=$('#mq-prev');if(pv)pv.scrollIntoView({behavior:'smooth',block:'start'})}
+    else if(d.mqedit){var dc=S.etqs.find(function(x){return x.id===d.mqedit});if(dc){MQ.sem=dc.semana;MAQS.forEach(function(m){mqSt(m.c).key=''});mqSt(dc.mc).gama=dc.gama;renderMq();window.scrollTo({top:0,behavior:'smooth'})}}
+    else if(d.mqdelq){MQ.del=d.mqdelq;renderMq()}
+    else if(d.mqdelno){MQ.del=null;renderMq()}
+    else if(d.mqdelok){(async function(){try{await S.db.doc('etiquetas/'+d.mqdelok).delete();S.etqs=S.etqs.filter(function(x){return x.id!==d.mqdelok});if(MQ.prev&&MQ.prev.id===d.mqdelok)MQ.prev=null;MQ.del=null;MAQS.forEach(function(m){mqSt(m.c).key=''});toast('Etiqueta eliminada');renderMq()}catch(e){toast('No se pudo eliminar: '+(e&&e.message||e))}})()}});
+  applyMode()}
+function applyMode(){
+  var mq=MQ.mode==='mq';$('#w-mq').style.display=mq?'flex':'none';$('#w-old').style.display=mq?'none':'flex';
+  document.querySelectorAll('#w-mode button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.wm===MQ.mode))})}
+
 /* ----- etiqueta (SVG de 105 × 68 mm) ----- */
 function qrPath(text){var q=QR.encode(text),n=q.size,d='',x,y;
   for(y=0;y<n;y++)for(x=0;x<n;x++)if(q.modules[y][x])d+='M'+x+' '+y+'h1v1h-1z';
   return {n:n,d:d}}
 function colorLetra(a){a=String(a||'').toUpperCase();return /CYAN/.test(a)?'C':/MAGENTA/.test(a)?'M':/YELLOW/.test(a)?'Y':/BLACK/.test(a)?'B':''}
 var ZCOD={blanco:'BL',osf:'OSF',oros:'OR',iso:'ISO',p877:'877'};
-/* Texto del QR: se lee con cualquier lector, sin la app. Ejemplo: ARTX;26SEM47;BL=SIE26-35,SUN24-48;OSF=SAK26-68,... */
-function qrTexto(d){
-  var t='ARTX;'+d.semana;
-  ZONAS.forEach(function(z){var zz=(d.zonas||[]).find(function(x){return x.k===z.k});
-    if(zz&&zz.lotes&&zz.lotes.length)t+=';'+ZCOD[z.k]+'='+zz.lotes.map(function(l){return l.lote}).join(',')});
-  return t}
-function etiquetaSvg(d){
-  var url=qrTexto(d),q=qrPath(url),t=q.n+6,tot=0,F='Arial,Helvetica,sans-serif',M="Consolas,'Courier New',monospace",por={};
-  (d.zonas||[]).forEach(function(z){por[z.k]=z.lotes||[];tot+=(z.lotes||[]).length});
-  var emit=d.actualizado||d.creado,s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 680" width="1050" height="680" font-family="'+F+'">';
-  s+='<rect x="0" y="0" width="1050" height="680" fill="#fff"/><rect x="5" y="5" width="1040" height="670" rx="26" fill="none" stroke="#000" stroke-width="6"/>';
-  s+='<text x="40" y="80" font-size="54" font-weight="700" letter-spacing="5">ARTEXIXONA</text>';
-  s+='<text x="42" y="120" font-size="25" letter-spacing="2">TRAZABILIDAD DE TINTAS</text>';
-  s+='<text x="38" y="222" font-size="108" font-weight="700">'+esc(d.semana)+'</text>';
-  s+='<text x="42" y="254" font-size="22">'+tot+(tot===1?' lote':' lotes')+(emit?' · emitida '+dmy(iso(new Date(emit))):'')+'</text>';
-  s+='<svg x="768" y="10" width="258" height="258" viewBox="-3 -3 '+t+' '+t+'" shape-rendering="crispEdges"><rect x="-3" y="-3" width="'+t+'" height="'+t+'" fill="#fff"/><path d="'+q.d+'" fill="#000"/></svg>';
-  s+='<path d="M24 274H1026" stroke="#000" stroke-width="3"/>';
-  var bw=326,bh=186,gap=12,x0=24,y0=284;
-  ZONAS.forEach(function(z,i){
-    var col=i%3,row=Math.floor(i/3),bx=x0+col*(bw+gap),by=y0+row*(bh+gap),ls=(por[z.k]||[]).slice();
+/* Texto del QR: frases completas por tinta, legibles con cualquier lector sin la app. */
+function fdm(s){return /^\d{4}-\d{2}-\d{2}$/.test(s||'')?s.split('-').reverse().join('-'):(s||'')}
+function lotesOrden(d){
+  var r=[];
+  ZONAS.forEach(function(z){var zz=(d.zonas||[]).find(function(x){return x.k===z.k});if(!zz||!zz.lotes)return;
+    var ls=zz.lotes.slice();
     if(z.k==='osf')ls.sort(function(a,b){var ia='BCMY'.indexOf(colorLetra(a.articulo)),ib='BCMY'.indexOf(colorLetra(b.articulo));return (ia<0?9:ia)-(ib<0?9:ib)||natKey(a.lote,b.lote)});
-    s+='<rect x="'+bx+'" y="'+by+'" width="'+bw+'" height="'+bh+'" rx="14" fill="none" stroke="#000" stroke-width="3"/>';
-    s+='<text x="'+(bx+16)+'" y="'+(by+34)+'" font-size="24" font-weight="700" letter-spacing="1">'+esc(z.n)+'</text>';
-    if(!ls.length){s+='<text x="'+(bx+16)+'" y="'+(by+88)+'" font-size="26" fill="#888">—</text>';return}
-    var cols=ls.length>5?2:1,per=Math.ceil(ls.length/cols),fs=Math.max(11,Math.min(cols===2?21:26,Math.floor(118/(per*1.22)))),cw=(bw-32)/cols;
-    ls.forEach(function(l,j){
-      var c=Math.floor(j/per),r=j%per,lt=z.k==='osf'?colorLetra(l.articulo):'',tx=(lt?lt+' ':'')+l.lote;
-      s+='<text x="'+(bx+16+c*cw).toFixed(1)+'" y="'+(by+52+fs+r*fs*1.22).toFixed(1)+'" font-family="'+M+'" font-size="'+fs+'" font-weight="700">'+esc(tx)+'</text>'})});
-  var nx=x0+2*(bw+gap),ny=y0+bh+gap;
-  s+='<rect x="'+nx+'" y="'+ny+'" width="'+bw+'" height="'+bh+'" rx="14" fill="none" stroke="#000" stroke-width="2" stroke-dasharray="8 6"/>';
-  ['El QR se lee con cualquier','lector y contiene la semana','y los lotes internos','de cada zona.'].forEach(function(t2,i){
-    s+='<text x="'+(nx+16)+'" y="'+(ny+44+i*30)+'" font-size="20">'+t2+'</text>'});
-  s+='<text x="'+(nx+16)+'" y="'+(ny+bh-18)+'" font-size="18" fill="#333">'+esc(d.semana)+' · trazabilidad operativa</text>';
+    ls.forEach(function(l){r.push({z:z,l:l})})});
+  return r}
+function fds(s){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');return m?m[3]+'-'+m[2]+'-'+m[1].slice(2):(s||'?')}
+/* una línea corta por tinta; la gama, la máquina y la revisión van una sola vez en la cabecera */
+function fraseLote(e,gama){
+  var l=e.l,art=String(l.articulo||'').trim(),m=String(l.marca||'').trim().replace(/^SP$/i,'LITHO PACK'),
+    g=(m&&nz(art).indexOf(nz(m))<0&&nz(m)!==nz(gama||''))?' ('+m+')':'',
+    q=l.inicial==null||l.inicial===''?'?':Math.round(Number(l.inicial)),u=l.cliente==='DRUCK AND CHEMIE'?' L':' g';
+  return art+g+' lote '+l.lote+', prov. '+(l.loteProv||'?')+', alb. '+(l.albaran||'?')+', entró '+q+u+' '+fds(l.fecha)+', '+(l.inicioUso?'uso '+fds(l.inicioUso):'sin fecha de uso')}
+function qrTexto(d){
+  var emit=d.actualizado||d.creado,t=d.maq?'ARTEXIXONA '+d.semana+' '+d.maq+' gama '+d.gama+' rev '+d.rev+' desde '+fds(d.desde)+'\n':'ARTEXIXONA '+d.semana+(emit?' emitida '+fds(iso(new Date(emit))):'')+'\n';
+  if(d.maq&&d.cambios&&d.cambios.length)t+='Cambio: '+d.cambios.map(function(c){return c.lote+(c.antes&&c.antes.length?' por '+c.antes.join('/'):' nuevo')}).join('; ')+'\n';
+  return t+lotesOrden(d).map(function(e){return fraseLote(e,d.gama)}).join('\n')}
+var _qrc=null;
+function qrElegir(d){
+  var key=JSON.stringify(d);if(_qrc&&_qrc.key===key)return _qrc.v;
+  var t=qrTexto(d),q=QR.encode(t),m={txt:t,q:q};
+  _qrc={key:key,v:m};return m}
+/* puntos de impresora por módulo (203 ppp): el mayor entero que cabe en la etiqueta */
+function qrPuntos(n){var Q=3;return [5,4,3].find(function(p){return (n+2*Q)*p<=500})||3}
+function qrInfo(d){try{var m=qrElegir(d),p=qrPuntos(m.q.size);return 'QR versión '+m.q.version+' ('+m.txt.length+' caracteres, '+p+' puntos por módulo = '+(p*25.4/203).toFixed(2)+' mm)'+(p<4?'. Muy denso: comprueba que se lee':'')+'.'}catch(e){return 'El QR no cabe: hay demasiados lotes.'}}
+function etiquetaSvg(d){
+  var m=qrElegir(d),q=m.q,n=q.size,Q=3,mod=qrPuntos(n)*1.25,box=(n+2*Q)*mod,F='Arial,Helvetica,sans-serif',M="Consolas,'Courier New',monospace",tot=0;
+  (d.zonas||[]).forEach(function(z){tot+=(z.lotes||[]).length});
+  var qx=Math.floor((1050-18-box)/1.25)*1.25,qy=Math.max(5,Math.round((680-box)/2.5)*1.25),path='',x,y;
+  for(y=0;y<n;y++)for(x=0;x<n;x++)if(q.modules[y][x])path+='M'+x+' '+y+'h1v1h-1z';
+  var emit=d.actualizado||d.creado,lw=qx-30,s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 680" width="1050" height="680" font-family="'+F+'">';
+  s+='<rect x="0" y="0" width="1050" height="680" fill="#fff"/><rect x="5" y="5" width="1040" height="670" rx="26" fill="none" stroke="#000" stroke-width="6"/>';
+  s+='<svg x="'+qx+'" y="'+qy+'" width="'+box+'" height="'+box+'" viewBox="'+(-Q)+' '+(-Q)+' '+(n+2*Q)+' '+(n+2*Q)+'" shape-rendering="crispEdges"><rect x="'+(-Q)+'" y="'+(-Q)+'" width="'+(n+2*Q)+'" height="'+(n+2*Q)+'" fill="#fff"/><path d="'+path+'" fill="#000"/></svg>';
+  s+='<text x="30" y="62" font-size="'+Math.min(46,Math.floor(lw/6.6))+'" font-weight="700" letter-spacing="3">ARTEXIXONA</text>';
+  s+='<text x="31" y="92" font-size="19" letter-spacing="1">TRAZABILIDAD DE TINTAS</text>';
+  s+='<text x="28" y="178" font-size="'+Math.min(92,Math.floor((lw-14)/4.75))+'" font-weight="700">'+esc(d.semana)+'</text>';
+  var top=224;
+  if(d.maq){top=262;
+    var rl='REV '+d.rev,pw=Math.round(34+rl.length*20),gt=d.gama+' · '+(d.esRev?'desde ':'inicio ')+dmy(d.desde)+' · '+tot+(tot===1?' lote':' lotes');
+    s+='<text x="30" y="226" font-size="'+Math.min(34,Math.floor((lw-pw-20)/5.4))+'" font-weight="700">'+esc(String(d.maq).toUpperCase())+'</text>';
+    s+='<rect x="'+(qx-16-pw)+'" y="196" width="'+pw+'" height="40" rx="8" fill="#000"/><text x="'+(qx-16-pw/2)+'" y="225" font-size="28" font-weight="700" fill="#fff" text-anchor="middle">'+esc(rl)+'</text>';
+    s+='<text x="31" y="252" font-size="'+Math.min(19,Math.floor(lw/(gt.length*0.54)))+'">'+esc(gt)+'</text>'}
+  else s+='<text x="31" y="208" font-size="19">'+tot+(tot===1?' lote':' lotes')+(emit?' · emitida '+dmy(iso(new Date(emit))):'')+'</text>';
+  s+='<path d="M30 '+top+'H'+(qx-16)+'" stroke="#000" stroke-width="3"/>';
+  /* lotes por zona, en la columna izquierda */
+  var por={};lotesOrden(d).forEach(function(e){(por[e.z.k]=por[e.z.k]||[]).push(e)});
+  var fs=24,cw,per,rows,hh,H;
+  for(;fs>=14;fs--){cw=fs*0.62*11+12;per=Math.max(1,Math.floor((lw)/cw));rows=0;var zn=0;
+    ZONAS.forEach(function(z){var k=(por[z.k]||[]).length;if(k){zn++;rows+=Math.ceil(k/per)}});
+    H=zn*(fs*0.9+8)+rows*fs*1.25;if(H<=680-(top+26)-24)break}
+  var yy=top+14;
+  ZONAS.forEach(function(z){var es=por[z.k]||[];if(!es.length)return;
+    s+='<text x="30" y="'+(yy+fs*0.8).toFixed(1)+'" font-size="'+Math.round(fs*0.8)+'" font-weight="700" letter-spacing="1" fill="#333">'+esc(z.n)+'</text>';yy+=fs*0.9+8;
+    es.forEach(function(e,j){var c=j%per,r=Math.floor(j/per),lt=z.k==='osf'?colorLetra(e.l.articulo):'',tx=(lt?lt+' ':'')+e.l.lote,hl=d.hl&&d.hl[e.l.lote],px=30+c*cw,py=yy+fs*0.95+r*fs*1.25;
+      if(hl)s+='<rect x="'+(px-5).toFixed(1)+'" y="'+(py-fs*0.88).toFixed(1)+'" width="'+(tx.length*fs*0.62+10).toFixed(1)+'" height="'+(fs*1.12).toFixed(1)+'" rx="4" fill="#000"/>';
+      s+='<text x="'+px.toFixed(1)+'" y="'+py.toFixed(1)+'" font-family="'+M+'" font-size="'+fs+'" font-weight="700"'+(hl?' fill="#fff"':'')+'>'+esc(tx)+'</text>'});
+    yy+=Math.ceil(es.length/per)*fs*1.25});
+  s+='<text x="30" y="654" font-size="16" fill="#333">'+(d.esRev?'Resaltado: lote cambiado en esta revisión · ':'')+'El QR contiene todos los datos</text>';
   return s+'</svg>'}
 function etiquetaHtml(d,n){
   var sv=etiquetaSvg(d),b='',css='@page{size:105mm 68mm;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#fff}.note{font:13px Arial;padding:10px 12px;color:#333;background:#eee}.l{width:105mm;height:68mm;break-after:page;page-break-after:always;overflow:hidden}.l:last-child{break-after:auto;page-break-after:auto}.l svg{width:105mm;height:68mm;display:block}@media screen{.l{margin:8px 12px;border:1px solid #ccc}}@media print{.note{display:none}}';
   for(var i=0;i<n;i++)b+='<div class="l">'+sv+'</div>';
   return '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Etiqueta '+esc(d.semana)+'</title><style>'+css+'</style></head><body><div class="note">Imprime con Ctrl+P: tamaño de papel 105 × 68 mm, márgenes ninguno y escala 100 %. Sale una etiqueta por página.</div>'+b+'</body></html>'}
-async function svgToPng(svg,scale){
+async function svgToPng(svg){
   var img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
   await img.decode();
-  var cv=document.createElement('canvas');cv.width=1050*scale;cv.height=680*scale;
-  var cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0,cv.width,cv.height);
+  var cv=document.createElement('canvas');cv.width=840;cv.height=544;
+  var cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,840,544);cx.drawImage(img,0,0,840,544);
   var blob=await new Promise(function(r){cv.toBlob(r,'image/png')});
   return new Uint8Array(await blob.arrayBuffer())}
 
@@ -1433,7 +1657,7 @@ function renderEnsayo(){
   var h='<div class="card"><div class="row" style="justify-content:space-between"><b class="num" style="font-size:2.3rem;line-height:1">'+esc(d.semana)+'</b><span class="hint">'+tot+(tot===1?' lote':' lotes')+' · '+(d.zonas||[]).length+' zonas</span></div>'+
     '<div class="lblprev">'+etiquetaSvg(d)+'</div>'+
     '<div class="row"><button class="primary" id="en-png">Descargar etiqueta PNG</button><button class="ghost" id="en-print">Imprimir</button><label class="copies" for="en-n">Copias <input id="en-n" type="number" min="1" max="24" inputmode="numeric" value="'+(S.ensN||2)+'"></label></div>'+
-    '<p class="hint">El PNG se pega directamente en la hoja de trabajo.</p>'+
+    '<p class="hint">PNG de 840 × 544 px (105 × 68 mm a 203 ppp): imprímelo al 100 %. '+qrInfo(d)+'</p>'+
     '<div class="row"><button class="ghost" id="en-xls">Descargar Excel</button><button class="ghost" id="en-copy">Copiar datos</button><button class="ghost" id="en-edit">Editar semana</button></div>'+
     (S.ensDel?'<div class="msg warn">¿Eliminar la semana '+esc(d.semana)+'? No se puede deshacer.</div><div class="row"><button class="danger" id="en-delok">Sí, eliminar</button><button class="ghost" id="en-delno">No</button></div>':'<div class="row"><button class="danger" id="en-del">Eliminar semana</button></div>')+
     '<div class="row"><label class="lblbtn gho" for="scan-file">Escanear otro QR</label>'+close+'</div></div>';
@@ -1451,7 +1675,7 @@ function cerrarEnsayo(){
 async function ensDescargar(kind,d){
   if(!S.dl){toast('La descarga no está disponible en esta vista.');return}
   try{
-    if(kind==='png'){await S.dl.save({filename:'etiqueta-'+d.semana+'.png',data:await svgToPng(etiquetaSvg(d),2)});toast('Etiqueta descargada')}
+    if(kind==='png'){await S.dl.save({filename:'etiqueta-'+d.semana+'.png',data:await svgToPng(etiquetaSvg(d))});toast('Etiqueta descargada')}
     else if(kind==='print'){var n=Math.max(1,Math.min(24,parseInt(S.ensN,10)||2));await S.dl.save({filename:'etiquetas-'+d.semana+'.html',data:etiquetaHtml(d,n)});toast('Página de etiquetas descargada')}
     else if(kind==='xls'){
       var rows=ensRows(d).map(function(r){return r.map(function(v,i){return (i>=9&&/^\d{4}-\d{2}-\d{2}$/.test(v))?{d:v}:v})});
@@ -1503,26 +1727,20 @@ function bindSemana(){
       else toast('No se pudo copiar. Usa Descargar Excel.')}})}
 
 /* ================= COPIA DE SEGURIDAD: exportar e importar .json ================= */
-var CP={obj:null,name:'',busy:false,mode:'stock'};
+var CP={obj:null,name:'',busy:false};
 var LOTE_CAMPOS=['lote','cliente','articulo','marca','tipo','fecha','cad','stock','inicial','inicioUso','loteProv','albaran'];
 function cpBox(h){$('#cp-box').innerHTML=h}
 function sinId(o){var c=Object.assign({},o);delete c.id;return c}
 async function exportarDatos(){
   if(!S.dl){toast('La descarga no está disponible en esta vista.');return}
   var o={app:'control-lotes',tipo:'copia-completa',creado:today(),
-    lotes:[...S.lotes.values()].map(sinId),botes:S.botes,semanas:S.semanas.map(sinId),movimientos:S.movs.map(sinId)};
+    lotes:[...S.lotes.values()].map(sinId),botes:S.botes,semanas:S.semanas.map(sinId),etiquetas:S.etqs.map(sinId),movimientos:S.movs.map(sinId)};
   try{await S.dl.save({filename:'datos-'+today()+'.json',data:JSON.stringify(o,null,1)});toast('Datos exportados: '+o.lotes.length+' lotes')}
   catch(e){if(!e||e.code!=='declined')toast('No se pudo exportar: '+(e&&e.message||e))}}
 async function onCopiaFile(){
   var f=this.files&&this.files[0];this.value='';if(!f)return;
   try{
     var o=JSON.parse(await f.text());
-    if(o&&o.app==='control-lotes'&&o.tipo==='entradas'&&Array.isArray(o.entradas)){
-      var en=o.entradas.filter(function(x){return x&&typeof x.lote==='string'&&x.lote.trim()});
-      if(!en.length)throw new Error('El archivo no trae ninguna entrada.');
-      CP.obj=o;CP.mode='entradas';CP.name=f.name;CP.total=en.length;
-      CP.hits=en.filter(function(x){return S.lotes.has(docId(x.lote.trim()))});renderCopia();return}
-    CP.mode='stock';
     if(o&&o.app==='control-lotes'&&o.tipo==='datos-entradas'){
       var en=(Array.isArray(o.entradas)?o.entradas:[]).filter(function(x){return x&&typeof x.lote==='string'&&x.lote.trim()});
       if(!en.length)throw new Error('El archivo no trae entradas.');
@@ -1544,9 +1762,6 @@ function renderCopia(){
     var m=matchEntradas();
     cpBox('<div class="msg ok"><b class="mono">'+esc(CP.name)+'</b>: '+CP.en.length+' entradas. Coinciden con <b>'+m.hit.length+'</b> de tus '+S.lotes.size+' lotes; hay que completar el lote del proveedor y el albarán en <b>'+m.cambia.length+'</b>. No cambia el stock ni nada más.</div>'+
       '<div class="row"><button class="primary" id="cp-go"'+((S.db&&m.cambia.length)?'':' disabled')+'>Completar lotes</button><button class="ghost" id="cp-no">Cancelar</button></div>');return}
-  if(CP.mode==='entradas'){
-    cpBox('<div class="msg warn"><b class="mono">'+esc(CP.name)+'</b>: '+CP.total+' entradas, de las que <b>'+CP.hits.length+'</b> coinciden con lotes del stock actual. Se completa el <b>lote del proveedor</b> y el <b>albarán</b> de esos lotes. No cambia ningún stock y no se pisa lo que ya tengan escrito.</div>'+
-      '<div class="row"><button class="primary" id="cp-go"'+(S.db?'':' disabled')+'>Completar datos de los lotes</button><button class="ghost" id="cp-no">Cancelar</button></div>');return}
   var comp=CP.obj.tipo==='copia-completa';
   cpBox('<div class="msg warn"><b class="mono">'+esc(CP.name)+'</b>: '+CP.ok.length+' lotes'+(comp?', '+((CP.obj.semanas||[]).length)+' semanas':'')+'. Al importar se <b>sustituye el stock actual</b> ('+S.lotes.size+' lotes). El historial de movimientos se conserva.</div>'+
     '<div class="row"><button class="primary" id="cp-go"'+(S.db?'':' disabled')+'>Importar y sustituir el stock</button><button class="ghost" id="cp-no">Cancelar</button></div>')}
@@ -1565,19 +1780,6 @@ async function completarEntradas(){
 async function importarDatos(){
   if(CP.mode==='entradas')return completarEntradas();
   if(!CP.obj||CP.busy||!S.db)return;CP.busy=true;
-  if(CP.mode==='entradas'){
-    var u=0,hits=CP.hits||[];
-    try{
-      for(var q=0;q<hits.length;q++){
-        var x=hits[q],id=docId(x.lote.trim()),l=S.lotes.get(id),pt={};
-        if(!l)continue;
-        if(x.loteProv&&!l.loteProv)pt.loteProv=String(x.loteProv);
-        if(x.albaran&&!l.albaran)pt.albaran=String(x.albaran);
-        if(Object.keys(pt).length){await S.db.doc('lotes/'+id).update(pt);u++}
-        if(q%10===0)cpBox('<div class="msg ok">Completando… '+q+' de '+hits.length+'</div>')}
-      CP.obj=null;cpBox('<div class="msg ok">Datos completados en <b>'+u+'</b> lotes'+(u<hits.length?'; los otros '+(hits.length-u)+' ya los tenían':'')+'.</div>');toast('Datos completados en '+u+' lotes')}
-    catch(e){cpBox('<div class="msg bad">Se completaron '+u+' lotes y falló: '+esc(e&&e.message||e)+'. Vuelve a importar el archivo.</div>')}
-    CP.busy=false;return}
   var ok=CP.ok,comp=CP.obj.tipo==='copia-completa',keep={},n=0;
   try{
     for(var i=0;i<ok.length;i++){
@@ -1591,7 +1793,9 @@ async function importarDatos(){
     if(comp){
       var bk=CP.obj.botes||{};for(var k in bk){if(bk[k]>0&&/^[A-Za-z0-9_\-.~:@+]{1,200}$/.test(k))await S.db.doc('botes/'+k).set({qty:Number(bk[k])})}
       var sm=(CP.obj.semanas||[]).filter(function(x){return x&&/^\d{2}SEM\d{1,2}$/.test(x.semana||'')});
-      for(var m=0;m<sm.length;m++)await S.db.doc('semanas/'+docId(sm[m].semana)).set(sm[m])}
+      for(var m=0;m<sm.length;m++)await S.db.doc('semanas/'+docId(sm[m].semana)).set(sm[m]);
+      var et=(CP.obj.etiquetas||[]).filter(function(x){return x&&x.semana&&x.mc&&x.gama&&Array.isArray(x.revs)});
+      for(var q=0;q<et.length;q++)await S.db.doc('etiquetas/'+mqId(et[q].semana,et[q].mc,et[q].gama)).set(et[q])}
     CP.obj=null;cpBox('<div class="msg ok">Importados <b>'+n+'</b> lotes'+(gone.length?'; se quitaron '+gone.length+' que no estaban en el archivo':'')+'.</div>');toast('Datos importados: '+n+' lotes')}
   catch(e){cpBox('<div class="msg bad">Se importaron '+n+' lotes y falló: '+esc(e&&e.message||e)+'. Vuelve a importar el archivo.</div>')}
   CP.busy=false}
@@ -1630,6 +1834,8 @@ async function init(){
     S.botes={};snap.docs.forEach(function(d){var q=d.data().qty;if(q>0)S.botes[d.id]=q});refreshViews()},function(){});
   S.db.collection('semanas').onSnapshot(function(snap){
     S.semanas=snap.docs.map(function(d){return Object.assign({id:d.id},d.data())});S.semReady=true;refreshViews()},function(){S.semReady=true;refreshViews()});
+  S.db.collection('etiquetas').onSnapshot(function(snap){
+    S.etqs=snap.docs.map(function(d){return Object.assign({id:d.id},d.data())});S.etqReady=true;refreshViews()},function(){S.etqReady=true;refreshViews()});
   S.db.collection('movimientos').orderBy('creado','desc').limit(300).onSnapshot(function(snap){
     S.movs=snap.docs.map(function(d){return Object.assign({id:d.id},d.data())});
     if(S.tab==='historial')renderHist();validateEnt();refreshViews()},function(){});

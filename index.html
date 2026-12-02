@@ -285,8 +285,8 @@ button.danger{background:transparent;border-color:var(--bad);color:var(--bad);mi
     <div id="w-mq" style="display:flex;flex-direction:column;gap:12px"></div>
     <div id="w-old" style="display:none;flex-direction:column;gap:12px">
     <div class="card">
-      <h3>Etiqueta semanal</h3>
-      <p class="hint">Marca los lotes que están en uso en cada zona. La etiqueta lleva un único QR que abre la semana con los lotes, albaranes y fechas. Vienen marcados los lotes ya empezados.</p>
+      <h3>Etiqueta semanal: oros y 877</h3>
+      <p class="hint">Aquí van solo los oros y el 877. Blancos, gama, alcohol y aditivo se guardan en la etiqueta de cada máquina. Marca los lotes en uso; vienen marcados los ya empezados.</p>
       <div class="f"><label for="w-sem">Semana</label><input id="w-sem" class="mono" autocomplete="off" autocapitalize="characters" placeholder="26SEM47"></div>
     </div>
     <div id="w-zonas" style="display:flex;flex-direction:column;gap:12px"></div>
@@ -1187,6 +1187,7 @@ function bind(){
 
 /* ================= SEMANA: etiqueta semanal y ensayo de trazabilidad ================= */
 var ZONAS=[{k:'blanco',n:'BLANCO'},{k:'osf',n:'OSF · B C M Y'},{k:'oros',n:'OROS'},{k:'iso',n:'ISO · DH'},{k:'p877',n:'877'}];
+var ZSEM=ZONAS.filter(function(z){return z.k==='oros'||z.k==='p877'});
 var uni=function(l){return l&&l.cliente==='DRUCK AND CHEMIE'?'L':'g'};
 function zonaDe(l){
   var a=String(l.articulo||'').toUpperCase(),m=String(l.marca||'').toUpperCase(),c=String(l.cliente||'').toUpperCase();
@@ -1218,13 +1219,14 @@ function detOf(e){
     albaran:d.albaran!=null?d.albaran:(l.albaran||mv.albaran||''),
     inicioUso:d.inicioUso!=null?d.inicioUso:(l.inicioUso||mv.inicioUso||'')}}
 
+function enSem(k){return ZSEM.some(function(z){return z.k===k})}
 function semEntries(){
   var out=[];
   S.lotes.forEach(function(l){
-    var k=S.sem.zona[l.id]||zonaDe(l);if(!k)return;
+    var k=S.sem.zona[l.id]||zonaDe(l);if(!k||!enSem(k))return;
     if(!(+l.stock>0)&&!S.sem.sel[l.id])return;
     out.push({key:l.id,k:k,lot:l,gone:false})});
-  Object.keys(S.sem.snap).forEach(function(key){var s=S.sem.snap[key];out.push({key:key,k:s.k,lot:s.lot,gone:true})});
+  Object.keys(S.sem.snap).forEach(function(key){var s=S.sem.snap[key];if(!enSem(s.k))return;out.push({key:key,k:s.k,lot:s.lot,gone:true})});
   return out}
 function isMarked(e){return e.gone||!!S.sem.sel[e.key]}
 
@@ -1270,7 +1272,7 @@ function renderSemana(){
   renderSemanaList();
   if(!S.ready){host.innerHTML='<div class="empty">Cargando…</div>';updateSemSave();return}
   var ents=semEntries(),h='';
-  ZONAS.forEach(function(z){
+  ZSEM.forEach(function(z){
     var es=ents.filter(function(e){return e.k===z.k}).sort(function(a,b){return natKey(a.lot.lote,b.lot.lote)});
     var marked=es.filter(isMarked),others=es.length-marked.length,show=sem.showAll[z.k]?es:marked;
     h+='<div class="zona"><header><h3>'+esc(z.n)+'</h3><span class="hint">'+marked.length+(marked.length===1?' lote marcado':' lotes marcados')+'</span></header>';
@@ -1325,7 +1327,7 @@ async function eliminarSemana(id){
 /* foto fija de la semana: lo que se guarda y lo que lleva la etiqueta */
 function semDoc(){
   var sem=S.sem,ents=semEntries().filter(isMarked);
-  var zonas=ZONAS.map(function(z){
+  var zonas=ZSEM.map(function(z){
     var ls=ents.filter(function(e){return e.k===z.k}).map(function(e){
       var l=e.lot,d=detOf(e);
       return {lote:l.lote,articulo:l.articulo||'',marca:l.marca||'',cliente:l.cliente||'',tipo:l.tipo||'',

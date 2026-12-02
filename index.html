@@ -1567,13 +1567,10 @@ function fds(s){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');return m?m[3]+'-'+
 /* una línea corta por tinta; la gama, la máquina y la revisión van una sola vez en la cabecera */
 function fraseLote(e,gama){
   var l=e.l,art=String(l.articulo||'').trim(),m=String(l.marca||'').trim().replace(/^SP$/i,'LITHO PACK'),
-    g=(m&&nz(art).indexOf(nz(m))<0&&nz(m)!==nz(gama||''))?' ('+m+')':'',
+    g=(m&&nz(art).indexOf(nz(m))<0)?' ('+m+')':'',
     q=l.inicial==null||l.inicial===''?'?':Math.round(Number(l.inicial)),u=l.cliente==='DRUCK AND CHEMIE'?' L':' g';
   return art+g+' lote '+l.lote+', prov. '+(l.loteProv||'?')+', alb. '+(l.albaran||'?')+', entró '+q+u+' '+fds(l.fecha)+', '+(l.inicioUso?'uso '+fds(l.inicioUso):'sin fecha de uso')}
-function qrTexto(d){
-  var emit=d.actualizado||d.creado,t=d.maq?'ARTEXIXONA '+d.semana+' '+d.maq+' gama '+d.gama+' rev '+d.rev+' desde '+fds(d.desde)+'\n':'ARTEXIXONA '+d.semana+(emit?' emitida '+fds(iso(new Date(emit))):'')+'\n';
-  if(d.maq&&d.cambios&&d.cambios.length)t+='Cambio: '+d.cambios.map(function(c){return c.lote+(c.antes&&c.antes.length?' por '+c.antes.join('/'):' nuevo')}).join('; ')+'\n';
-  return t+lotesOrden(d).map(function(e){return fraseLote(e,d.gama)}).join('\n')}
+function qrTexto(d){return lotesOrden(d).map(function(e){return fraseLote(e)}).join('\n')}
 var _qrc=null;
 function qrElegir(d){
   var key=JSON.stringify(d);if(_qrc&&_qrc.key===key)return _qrc.v;
@@ -1601,19 +1598,24 @@ function etiquetaSvg(d){
     s+='<text x="31" y="252" font-size="'+Math.min(19,Math.floor(lw/(gt.length*0.54)))+'">'+esc(gt)+'</text>'}
   else s+='<text x="31" y="208" font-size="19">'+tot+(tot===1?' lote':' lotes')+(emit?' · emitida '+dmy(iso(new Date(emit))):'')+'</text>';
   s+='<path d="M30 '+top+'H'+(qx-16)+'" stroke="#000" stroke-width="3"/>';
-  /* lotes por zona, en la columna izquierda */
-  var por={};lotesOrden(d).forEach(function(e){(por[e.z.k]=por[e.z.k]||[]).push(e)});
-  var fs=24,cw,per,rows,hh,H;
-  for(;fs>=14;fs--){cw=fs*0.62*11+12;per=Math.max(1,Math.floor((lw)/cw));rows=0;var zn=0;
-    ZONAS.forEach(function(z){var k=(por[z.k]||[]).length;if(k){zn++;rows+=Math.ceil(k/per)}});
-    H=zn*(fs*0.9+8)+rows*fs*1.25;if(H<=680-(top+26)-24)break}
-  var yy=top+14;
-  ZONAS.forEach(function(z){var es=por[z.k]||[];if(!es.length)return;
-    s+='<text x="30" y="'+(yy+fs*0.8).toFixed(1)+'" font-size="'+Math.round(fs*0.8)+'" font-weight="700" letter-spacing="1" fill="#333">'+esc(z.n)+'</text>';yy+=fs*0.9+8;
-    es.forEach(function(e,j){var c=j%per,r=Math.floor(j/per),lt=z.k==='osf'?colorLetra(e.l.articulo):'',tx=(lt?lt+' ':'')+e.l.lote,hl=d.hl&&d.hl[e.l.lote],px=30+c*cw,py=yy+fs*0.95+r*fs*1.25;
-      if(hl)s+='<rect x="'+(px-5).toFixed(1)+'" y="'+(py-fs*0.88).toFixed(1)+'" width="'+(tx.length*fs*0.62+10).toFixed(1)+'" height="'+(fs*1.12).toFixed(1)+'" rx="4" fill="#000"/>';
-      s+='<text x="'+px.toFixed(1)+'" y="'+py.toFixed(1)+'" font-family="'+M+'" font-size="'+fs+'" font-weight="700"'+(hl?' fill="#fff"':'')+'>'+esc(tx)+'</text>'});
-    yy+=Math.ceil(es.length/per)*fs*1.25});
+  /* lotes por zona: rótulos más grandes que los lotes, bloque centrado en la columna izquierda */
+  var por={};lotesOrden(d).forEach(function(e){e.tx=(e.z.k==='osf'?colorLetra(e.l.articulo)+' ':'')+e.l.lote;(por[e.z.k]=por[e.z.k]||[]).push(e)});
+  var zs=ZONAS.filter(function(z){return por[z.k]&&por[z.k].length}),maxc=1;
+  zs.forEach(function(z){por[z.k].forEach(function(e){maxc=Math.max(maxc,e.tx.length)})});
+  var cwid=qx-16-30,cx=30+cwid/2,avail=640-(top+10),fs,cw,per,H;
+  for(fs=24;fs>=14;fs--){cw=fs*0.62*maxc+24;per=Math.max(1,Math.floor((cwid+24)/cw));var rw=0;
+    zs.forEach(function(z){rw+=Math.ceil(por[z.k].length/per)});
+    H=zs.length*(fs*1.3+10+18)+rw*fs*1.3;if(H<=avail)break}
+  var yy=top+10+Math.max(0,(avail-H)/2),ts=Math.round(fs*1.3);
+  zs.forEach(function(z){var es=por[z.k],tt=(d.maq&&z.k==='osf')?d.gama:z.n;
+    s+='<text x="'+cx.toFixed(1)+'" y="'+(yy+ts*0.82).toFixed(1)+'" font-size="'+ts+'" font-weight="700" letter-spacing="1.5" text-anchor="middle">'+esc(tt)+'</text>';yy+=ts+10;
+    for(var r=0;r*per<es.length;r++){
+      var row=es.slice(r*per,(r+1)*per),x0=cx-(row.length*cw-24)/2,py=yy+fs*0.95;
+      row.forEach(function(e,c){var hl=d.hl&&d.hl[e.l.lote],px=x0+c*cw,wt=e.tx.length*fs*0.62;
+        if(hl)s+='<rect x="'+(px-6).toFixed(1)+'" y="'+(py-fs*0.88).toFixed(1)+'" width="'+(wt+12).toFixed(1)+'" height="'+(fs*1.12).toFixed(1)+'" rx="4" fill="#000"/>';
+        s+='<text x="'+px.toFixed(1)+'" y="'+py.toFixed(1)+'" font-family="'+M+'" font-size="'+fs+'" font-weight="700"'+(hl?' fill="#fff"':'')+'>'+esc(e.tx)+'</text>'});
+      yy+=fs*1.3}
+    yy+=18});
   s+='<text x="30" y="654" font-size="16" fill="#333">'+(d.esRev?'Resaltado: lote cambiado en esta revisión · ':'')+'El QR contiene todos los datos</text>';
   return s+'</svg>'}
 function etiquetaHtml(d,n){

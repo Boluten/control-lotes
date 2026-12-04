@@ -1492,7 +1492,7 @@ function mqPreview(){
   return '<div class="card" id="mq-prev"><div class="row" style="justify-content:space-between"><b class="num" style="font-size:1.6rem;line-height:1.1">'+esc(doc.semana)+' · '+esc(doc.maq)+'</b><span class="hint">'+esc(doc.gama)+'</span></div>'+
     '<div class="chips">'+doc.revs.map(function(r,k){return '<button class="chip" data-mqrev="'+k+'" aria-pressed="'+(k===i)+'"'+(k===i?' style="background:var(--ink);color:var(--bg)"':'')+'>Rev '+esc(r.rev)+' · '+dmy(r.desde)+'</button>'}).join('')+'</div>'+
     '<div class="lblprev">'+(function(){try{return etiquetaSvg(d)}catch(e){return '<p class="hint">Hay demasiados lotes para un solo QR. Quita alguno.</p>'}})()+'</div>'+
-    '<div class="row"><button class="primary" data-mqpng="1">Descargar etiqueta PNG</button><button class="ghost" data-mqprint="1">Imprimir</button><label class="copies" for="mq-n">Copias <input id="mq-n" type="number" min="1" max="24" inputmode="numeric" value="'+MQ.n+'"></label></div>'+
+    '<div class="row"><button class="primary" data-mqpng="1">Descargar etiqueta PNG</button><button class="ghost" data-mqprint="1">Imprimir</button><button class="ghost" data-mqpdf="1">PDF con todos los datos</button><label class="copies" for="mq-n">Copias <input id="mq-n" type="number" min="1" max="24" inputmode="numeric" value="'+MQ.n+'"></label></div>'+
     '<p class="hint">PNG de 840 × 544 px (105 × 68 mm a 203 ppp): imprímelo al 100 %. '+qrInfo(d)+'</p>'+
     '<div class="row"><button class="ghost" data-mqclose="1">Cerrar</button></div></div>'}
 function mqList(){
@@ -1534,6 +1534,7 @@ async function mqDescargar(kind){
   var d=mqLabel(doc,Math.min(MQ.prev.i,doc.revs.length-1)),base=d.semana+'-'+doc.mc+'-'+String(d.gama).replace(/\s+/g,'')+'-rev'+d.rev;
   try{
     if(kind==='png'){await S.dl.save({filename:'etiqueta-'+base+'.png',data:await svgToPng(etiquetaSvg(d))});toast('Etiqueta descargada')}
+    else if(kind==='pdf'){await S.dl.save({filename:'trazabilidad-'+base+'.pdf',data:pdfEtiqueta(d,doc)});toast('PDF descargado')}
     else{var n=Math.max(1,Math.min(24,parseInt(MQ.n,10)||2));await S.dl.save({filename:'etiquetas-'+base+'.html',data:etiquetaHtml(d,n)});toast('Página de etiquetas descargada')}}
   catch(e){if(!e||e.code!=='declined')toast('No se pudo descargar: '+(e&&e.message||e))}}
 function mqAdd(c,zk,code){
@@ -1567,6 +1568,7 @@ function bindMq(){
     else if(d.mqrev!=null){MQ.prev.i=+d.mqrev;renderMq()}
     else if(d.mqpng)mqDescargar('png');
     else if(d.mqprint)mqDescargar('print');
+    else if(d.mqpdf)mqDescargar('pdf');
     else if(d.mqclose){MQ.prev=null;renderMq()}
     else if(d.mqopen){MQ.prev={id:d.mqopen,i:99};renderMq();var pv=$('#mq-prev');if(pv)pv.scrollIntoView({behavior:'smooth',block:'start'})}
     else if(d.mqedit){var dc=S.etqs.find(function(x){return x.id===d.mqedit});if(dc){MQ.sem=dc.semana;MAQS.forEach(function(m){mqSt(m.c).key=''});mqSt(dc.mc).gama=dc.gama;renderMq();window.scrollTo({top:0,behavior:'smooth'})}}
@@ -1597,10 +1599,10 @@ function fds(s){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');return m?m[3]+'-'+
 /* una línea corta por tinta; la gama, la máquina y la revisión van una sola vez en la cabecera */
 function fraseLote(e,gama){
   var l=e.l,art=String(l.articulo||'').trim(),m=String(l.marca||'').trim().replace(/^SP$/i,'LITHO PACK'),
-    g=(m&&nz(art).indexOf(nz(m))<0)?' ('+m+')':'',
+    g=(m&&nz(art).indexOf(nz(m))<0&&nz(m)!==nz(gama||''))?' ('+m+')':'',
     q=l.inicial==null||l.inicial===''?'?':Math.round(Number(l.inicial)),u=l.cliente==='DRUCK AND CHEMIE'?' L':' g';
-  return art+g+' lote '+l.lote+', prov. '+(l.loteProv||'?')+', alb. '+(l.albaran||'?')+', entró '+q+u+' '+fds(l.fecha)+', '+(l.inicioUso?'uso '+fds(l.inicioUso):'sin fecha de uso')}
-function qrTexto(d){return lotesOrden(d).map(function(e){return fraseLote(e)}).join('\n')}
+  return art+g+' lote '+l.lote+', prov. '+(l.loteProv||'?')+', alb. '+(l.albaran||'?')+', entró '+q+u+' '+fds(l.fecha)+', '+(l.inicioUso?'uso '+fds(l.inicioUso):'uso ?')}
+function qrTexto(d){return lotesOrden(d).map(function(e){return fraseLote(e,d.maq?d.gama:'')}).join('\n')}
 var _qrc=null;
 function qrElegir(d){
   var key=JSON.stringify(d);if(_qrc&&_qrc.key===key)return _qrc.v;
@@ -1660,6 +1662,72 @@ async function svgToPng(svg){
   var blob=await new Promise(function(r){cv.toBlob(r,'image/png')});
   return new Uint8Array(await blob.arrayBuffer())}
 
+/* ----- PDF de trazabilidad: todos los datos de los lotes de una etiqueta (sin librerías) ----- */
+function pdfBytes(pages){
+  var W=842,Hh=595,o=[],out='%PDF-1.4\n',off=[],n=pages.length;
+  o[1]='<< /Type /Catalog /Pages 2 0 R >>';
+  var kids=[];for(var i=0;i<n;i++)kids.push((5+2*i)+' 0 R');
+  o[2]='<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+n+' >>';
+  o[3]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  o[4]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  pages.forEach(function(c,i){
+    o[5+2*i]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+Hh+'] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+(6+2*i)+' 0 R >>';
+    o[6+2*i]='<< /Length '+c.length+' >>\nstream\n'+c+'\nendstream'});
+  for(var k=1;k<o.length;k++){off[k]=out.length;out+=k+' 0 obj\n'+o[k]+'\nendobj\n'}
+  var xr=out.length;out+='xref\n0 '+o.length+'\n0000000000 65535 f \n';
+  for(k=1;k<o.length;k++)out+=('0000000000'+off[k]).slice(-10)+' 00000 n \n';
+  out+='trailer\n<< /Size '+o.length+' /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF';
+  var u=new Uint8Array(out.length);for(k=0;k<out.length;k++)u[k]=out.charCodeAt(k)&255;return u}
+function pdfEsc(t){return String(t==null?'':t).replace(/[^\x20-\x7E\xA0-\xFF]/g,function(c){return c==='—'||c==='–'?'-':c==='•'?'*':'?'}).replace(/[\\()]/g,'\\$&')}
+function pdfW(t,sz,bold){var w=0;String(t).split('').forEach(function(c){w+=/[A-Z0-9MW]/.test(c)?0.64:/[ ilI.,:;'|!]/.test(c)?0.27:0.52});return w*sz*(bold?1.06:1)}
+function pdfWrap(t,sz,maxw,bold){var out=[],cur='';String(t||'').split(/\s+/).forEach(function(w){var c=cur?cur+' '+w:w;if(pdfW(c,sz,bold)<=maxw||!cur)cur=c;else{out.push(cur);cur=w}});if(cur)out.push(cur);return out}
+function pdfEtiqueta(d,doc){
+  var W=842,Hh=595,M=30,pages=[],c='',y=0,g=function(v){return (v||0)+' g '},
+    T=function(x,yy,sz,s,b,gr){c+=(gr!=null?gr+' g ':'0 g ')+'BT /'+(b?'F2':'F1')+' '+sz+' Tf '+x.toFixed(1)+' '+(Hh-yy).toFixed(1)+' Td ('+pdfEsc(s)+') Tj ET\n'},
+    L=function(x1,y1,x2,y2,w){c+='0.6 G '+(w||0.5)+' w '+x1+' '+(Hh-y1)+' m '+x2+' '+(Hh-y2)+' l S\n'},
+    R=function(x,yy,w,h,gr){c+=gr+' g '+x+' '+(Hh-yy-h)+' '+w+' '+h+' re f\n'},
+    uni=function(l){return l.cliente==='DRUCK AND CHEMIE'?'L':'g'},
+    titulo=d.maq?d.semana+' · '+d.maq+' · gama '+d.gama+' · rev '+d.rev:'Semana '+d.semana;
+  var cols=[{t:'Lote interno',x:0,w:90},{t:'Tinta',x:90,w:170},{t:'Proveedor',x:260,w:95},{t:'Lote del proveedor',x:355,w:105},{t:'Albarán',x:460,w:85},{t:'Entrada',x:545,w:95},{t:'Caducidad',x:640,w:68},{t:'Inicio de uso',x:708,w:74}];
+  function nueva(){if(c)pages.push(c);c='';y=34;T(M,y,9,'ARTEXIXONA · Trazabilidad de tintas',true,0.35);T(W-M-pdfW(titulo,9),y,9,titulo,false,0.35);L(M,y+6,W-M,y+6,0.5);y+=30}
+  function cab(){R(M,y-10,W-2*M,15,0.9);cols.forEach(function(k){T(M+k.x+3,y,8,k.t,true)});y+=14}
+  nueva();
+  T(M,y+4,22,'Trazabilidad de tintas',true);y+=26;
+  var emit=d.actualizado||d.creado,info=[['Semana',d.semana]];
+  if(d.maq)info.push(['Máquina',d.maq],['Gama',d.gama],['Revisión',d.rev+(d.desde?' (vigente desde '+dmy(d.desde)+')':'')]);
+  if(emit)info.push(['Emitida',dmy(iso(new Date(emit)))]);
+  var x0=M;info.forEach(function(kv){T(x0,y,8,kv[0].toUpperCase(),true,0.45);T(x0,y+14,13,kv[1],true);x0+=Math.max(pdfW(kv[1],13,true),pdfW(kv[0],8,true))+34});y+=38;
+  if(d.maq&&d.cambios&&d.cambios.length){var tx='Cambios respecto a la revisión anterior: '+d.cambios.map(function(k){return k.lote+(k.antes&&k.antes.length?' sustituye a '+k.antes.join(', '):' (nuevo)')}).join('; ')+'.';
+    pdfWrap(tx,10,W-2*M,false).forEach(function(ln){T(M,y,10,ln,false);y+=13});y+=6}
+  var tot=0;(d.zonas||[]).forEach(function(z){tot+=(z.lotes||[]).length});
+  (d.zonas||[]).forEach(function(z){
+    var nom=(d.maq&&z.k==='osf')?'Gama '+d.gama+' (B C M Y)':z.n;
+    if(y>Hh-110)nueva();
+    R(M,y-12,W-2*M,19,0.2);T(M+6,y+1,11,nom+'  ·  '+z.lotes.length+(z.lotes.length===1?' lote':' lotes'),true,1);y+=22;cab();
+    z.lotes.forEach(function(l){
+      var art=pdfWrap(l.articulo||'',9,cols[1].w-8,true),mar=l.marca?pdfWrap(l.marca,8,cols[1].w-8,false):[],lt=(z.k==='osf'?colorLetra(l.articulo)+' ':'')+l.lote,
+        ent=l.fecha?dmy(l.fecha):'sin dato',can=(l.inicial==null||l.inicial==='')?'':fmt(l.inicial)+' '+uni(l),
+        pv=pdfWrap(l.cliente||'',8,cols[2].w-6,false),n=Math.max(art.length+mar.length,pv.length,2),h=n*11+8;
+      if(y+h>Hh-40){nueva();R(M,y-12,W-2*M,19,0.2);T(M+6,y+1,11,nom+' (cont.)',true,1);y+=22;cab()}
+      var hl=d.hl&&d.hl[l.lote],yy=y;
+      T(M+cols[0].x+3,yy,10,lt,true);if(hl)T(M+cols[0].x+3,yy+11,7.5,'CAMBIO REV.',true,0.3);
+      art.forEach(function(s,i){T(M+cols[1].x+3,yy+i*11,9,s,true)});mar.forEach(function(s,i){T(M+cols[1].x+3,yy+(art.length+i)*11,8,s,false,0.35)});
+      pv.forEach(function(s,i){T(M+cols[2].x+3,yy+i*11,8,s)});
+      T(M+cols[3].x+3,yy,9,l.loteProv||'sin dato',!!l.loteProv,l.loteProv?0:0.5);T(M+cols[4].x+3,yy,9,l.albaran||'sin dato',!!l.albaran,l.albaran?0:0.5);
+      T(M+cols[5].x+3,yy,9,ent);if(can)T(M+cols[5].x+3,yy+11,9,can,true);
+      T(M+cols[6].x+3,yy,9,l.cad?dmy(l.cad):'sin dato');T(M+cols[7].x+3,yy,9,l.inicioUso?dmy(l.inicioUso):'sin dato',!!l.inicioUso,l.inicioUso?0:0.5);
+      y+=h;L(M,y-9,W-M,y-9,0.3)});
+    y+=10});
+  if(doc&&doc.revs&&doc.revs.length>1){
+    if(y>Hh-90)nueva();
+    T(M,y+2,11,'Historial de revisiones',true);y+=18;
+    doc.revs.forEach(function(r){var cods=[];r.zonas.forEach(function(z){z.lotes.forEach(function(l){cods.push(l.lote)})});
+      var tx='Rev '+r.rev+' · desde '+dmy(r.desde)+' · '+cods.join(', ')+(r.cambios&&r.cambios.length?'  (cambios: '+r.cambios.map(function(k){return k.lote}).join(', ')+')':'');
+      pdfWrap(tx,9,W-2*M,false).forEach(function(ln){if(y>Hh-40)nueva();T(M,y,9,ln);y+=12});y+=4})}
+  if(c)pages.push(c);
+  pages=pages.map(function(p,i){return p+'0.4 g BT /F1 8 Tf '+M+' 22 Td ('+pdfEsc('Total de lotes en la etiqueta: '+tot)+') Tj ET\n0.4 g BT /F1 8 Tf '+(W-M-60)+' 22 Td ('+pdfEsc('Página '+(i+1)+' de '+pages.length)+') Tj ET\n'});
+  return pdfBytes(pages)}
+
 /* ----- ensayo de trazabilidad ----- */
 var ENS_H=['SEMANA','ZONA','TINTA','MARCA','PROVEEDOR','LOTE INTERNO','LOTE FABRICANTE','ALBARAN','CANTIDAD ENTRADA','FECHA ENTRADA','INICIO USO','CADUCIDAD'];
 function ensDoc(){
@@ -1690,7 +1758,7 @@ function renderEnsayo(){
     '<div class="lblprev">'+etiquetaSvg(d)+'</div>'+
     '<div class="row"><button class="primary" id="en-png">Descargar etiqueta PNG</button><button class="ghost" id="en-print">Imprimir</button><label class="copies" for="en-n">Copias <input id="en-n" type="number" min="1" max="24" inputmode="numeric" value="'+(S.ensN||2)+'"></label></div>'+
     '<p class="hint">PNG de 840 × 544 px (105 × 68 mm a 203 ppp): imprímelo al 100 %. '+qrInfo(d)+'</p>'+
-    '<div class="row"><button class="ghost" id="en-xls">Descargar Excel</button><button class="ghost" id="en-copy">Copiar datos</button><button class="ghost" id="en-edit">Editar semana</button></div>'+
+    '<div class="row"><button class="ghost" id="en-pdf">PDF con todos los datos</button><button class="ghost" id="en-xls">Descargar Excel</button><button class="ghost" id="en-copy">Copiar datos</button><button class="ghost" id="en-edit">Editar semana</button></div>'+
     (S.ensDel?'<div class="msg warn">¿Eliminar la semana '+esc(d.semana)+'? No se puede deshacer.</div><div class="row"><button class="danger" id="en-delok">Sí, eliminar</button><button class="ghost" id="en-delno">No</button></div>':'<div class="row"><button class="danger" id="en-del">Eliminar semana</button></div>')+
     '<div class="row"><label class="lblbtn gho" for="scan-file">Escanear otro QR</label>'+close+'</div></div>';
   (d.zonas||[]).forEach(function(z){
@@ -1709,6 +1777,7 @@ async function ensDescargar(kind,d){
   try{
     if(kind==='png'){await S.dl.save({filename:'etiqueta-'+d.semana+'.png',data:await svgToPng(etiquetaSvg(d))});toast('Etiqueta descargada')}
     else if(kind==='print'){var n=Math.max(1,Math.min(24,parseInt(S.ensN,10)||2));await S.dl.save({filename:'etiquetas-'+d.semana+'.html',data:etiquetaHtml(d,n)});toast('Página de etiquetas descargada')}
+    else if(kind==='pdf'){await S.dl.save({filename:'trazabilidad-'+d.semana+'.pdf',data:pdfEtiqueta(d)});toast('PDF descargado')}
     else if(kind==='xls'){
       var rows=ensRows(d).map(function(r){return r.map(function(v,i){return (i>=9&&/^\d{4}-\d{2}-\d{2}$/.test(v))?{d:v}:v})});
       await S.dl.save({filename:'trazabilidad-'+d.semana+'.xlsx',data:buildXlsx([{name:'TRAZABILIDAD',header:ENS_H,rows:rows,widths:[10,16,22,16,18,14,20,16,16,14,14,14]}])});toast('Excel descargado')}
@@ -1752,6 +1821,7 @@ function bindSemana(){
     if(b.id==='en-delok'){eliminarSemana(d.semana);return}
     if(b.id==='en-png')ensDescargar('png',d);
     else if(b.id==='en-print')ensDescargar('print',d);
+    else if(b.id==='en-pdf')ensDescargar('pdf',d);
     else if(b.id==='en-xls')ensDescargar('xls',d);
     else if(b.id==='en-edit'){var id=d.semana;cerrarEnsayo();setTab('semana');semOpen(id);window.scrollTo(0,0)}
     else if(b.id==='en-copy'){

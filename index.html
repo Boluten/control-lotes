@@ -266,14 +266,11 @@ button.danger{background:transparent;border-color:var(--bad);color:var(--bad);mi
   <section id="v-etiquetas" style="display:none;flex-direction:column;gap:12px">
     <div class="card">
       <h3>Etiquetas con QR</h3>
-      <p class="hint">Pega una etiqueta en cada bote. Al escanearla con la cámara del móvil, la app se abre en ese lote y descuenta un bote.</p>
-      <div class="grid2">
-        <div class="f"><label for="etq-size">Tamaño</label><select id="etq-size"><option value="s">Pequeña 45 × 25 mm</option><option value="m">Media 62 × 38 mm</option><option value="l">Grande 90 × 50 mm</option></select></div>
-        <div class="f"><label for="etq-q">Buscar</label><input id="etq-q" type="search" placeholder="Lote, artículo o marca" autocomplete="off"></div>
-      </div>
-      <div class="row"><button class="primary" id="etq-dl">Descargar etiquetas</button><span class="hint" id="etq-count"></span></div>
+      <p class="hint">Etiquetas de 105 × 68 mm para la TSC TE210, igual que las de máquina. Al escanear el QR con el móvil, la app se abre en ese lote y descuenta un bote.</p>
+      <div class="f"><label for="etq-q">Buscar</label><input id="etq-q" type="search" placeholder="Lote, artículo o marca" autocomplete="off"></div>
+      <div class="row"><button class="primary" id="etq-dl">Descargar etiquetas</button><button class="ghost" id="etq-png">PNG de un lote</button><span class="hint" id="etq-count"></span></div>
       <div class="row"><button class="ghost" id="etq-all">Marcar los lotes visibles</button><button class="ghost" id="etq-none">Quitar marcas</button></div>
-      <p class="hint">Se descarga una página que abres en el navegador y la imprimes (Ctrl+P, escala 100 %). Las copias por lote se calculan con la cantidad por bote.</p>
+      <p class="hint">Se descarga una página con una etiqueta por hoja (Ctrl+P, papel 105 × 68 mm, escala 100 %). Para un solo lote también puedes bajar el PNG de 840 × 544 px. Las copias por lote se calculan con la cantidad por bote.</p>
     </div>
     <div class="list" id="etqlist"></div>
   </section>
@@ -1004,35 +1001,56 @@ function renderEtiquetas(){
 function updateEtqCount(){
   var n=0,k=0;Object.keys(S.etq).forEach(function(id){if(S.lotes.has(id)){n+=S.etq[id];k++}});
   $('#etq-count').textContent=n?n+' etiquetas de '+k+' lotes':'Marca los lotes que quieres etiquetar.';
-  $('#etq-dl').disabled=!n||!S.dl}
+  $('#etq-dl').disabled=!n||!S.dl;$('#etq-png').disabled=!(k===1)||!S.dl}
 
-function etiquetasHtml(items,size){
-  var D={s:{w:45,h:25,q:19,f:6,fl:7},m:{w:62,h:38,q:29,f:8,fl:10},l:{w:90,h:50,q:40,f:11,fl:14}}[size]||{w:62,h:38,q:29,f:8,fl:10};
-  var css='@page{size:A4;margin:8mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff}'+
-    '.note{font:13px Arial;padding:8px 0 12px;color:#333}.sheet{display:flex;flex-wrap:wrap}'+
-    '.lab{width:'+D.w+'mm;height:'+D.h+'mm;border:.2mm dashed #aaa;padding:1.5mm;display:flex;align-items:center;gap:1.8mm;break-inside:avoid;page-break-inside:avoid;overflow:hidden}'+
-    '.qr{flex:none;width:'+D.q+'mm;height:'+D.q+'mm}.qr svg{width:100%;height:100%;display:block}.t{min-width:0;line-height:1.15}'+
-    '.t b{display:block;font:bold '+D.fl+'pt Consolas,"Courier New",monospace}.t span{display:block;font-size:'+D.f+'pt;overflow-wrap:anywhere}'+
-    '@media print{.note{display:none}.lab{border-color:#ccc}}';
-  var body='';
-  items.forEach(function(it){
-    var l=it.lot,url=APP_URL+'#'+l.id,sv=QR.svg(url,3),
-      t='<div class="t"><b>'+esc(l.lote)+'</b><span>'+esc(l.articulo)+'</span><span>'+esc(l.marca)+'</span>'+(l.cad?'<span>Cad. '+dmy(l.cad)+'</span>':'')+'</div>';
-    for(var i=0;i<it.n;i++)body+='<div class="lab"><div class="qr">'+sv+'</div>'+t+'</div>'});
-  return '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Etiquetas de lotes</title><style>'+css+'</style></head><body><div class="note">Imprime con Ctrl+P a escala 100 % (sin ajustar a la página). Las líneas discontinuas no se imprimen oscuras.</div><div class="sheet">'+body+'</div></body></html>'}
+/* etiqueta de bote: 105 × 68 mm, para la TSC TE210 (203 ppp). El QR abre el lote y descuenta un bote. */
+function boteSvg(l){
+  var url=APP_URL+'#'+l.id,q=QR.encode(url),n=q.size,Q=3,p=Math.max(3,Math.min(12,Math.floor(500/(n+2*Q)))),mod=p*1.25,box=(n+2*Q)*mod,
+    F='Arial,Helvetica,sans-serif',M="Consolas,'Courier New',monospace",path='',x,y;
+  var qx=Math.floor((1050-26-box)/1.25)*1.25,qy=Math.round((680-box)/2.5)*1.25,lw=qx-30-18;
+  for(y=0;y<n;y++)for(x=0;x<n;x++)if(q.modules[y][x])path+='M'+x+' '+y+'h1v1h-1z';
+  var s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 680" width="1050" height="680" font-family="'+F+'"><rect width="1050" height="680" fill="#fff"/>'+
+    '<rect x="8" y="8" width="1034" height="664" rx="26" fill="none" stroke="#000" stroke-width="3.75" stroke-dasharray="0.01 10" stroke-linecap="round"/>'+
+    '<svg x="'+qx+'" y="'+qy+'" width="'+box+'" height="'+box+'" viewBox="'+(-Q)+' '+(-Q)+' '+(n+2*Q)+' '+(n+2*Q)+'" shape-rendering="crispEdges"><rect x="'+(-Q)+'" y="'+(-Q)+'" width="'+(n+2*Q)+'" height="'+(n+2*Q)+'" fill="#fff"/><path d="'+path+'" fill="#000"/></svg>';
+  var lote=String(l.lote||'');
+  var cx=(30+lw/2).toFixed(1),qTop=qy+Q*mod,qBot=qy+box-Q*mod,flo=Math.min(92,Math.floor(lw/(Math.max(lote.length,1)*0.6))),yA=qTop+16,yB=yA+36+0.72*flo;
+  s+='<text x="'+cx+'" y="'+yA.toFixed(1)+'" font-size="22" font-weight="700" letter-spacing="3" fill="#333" text-anchor="middle">LOTE DE TINTA</text>';
+  s+='<text x="'+cx+'" y="'+yB.toFixed(1)+'" font-family="'+M+'" font-weight="700" font-size="'+flo+'" text-anchor="middle">'+esc(lote)+'</text>';
+  var words=String(l.articulo||'').split(/\s+/),fa=54,lines;
+  for(;fa>=34;fa-=2){var cpl=Math.max(6,Math.floor(lw/(fa*0.58)));lines=[''];
+    words.forEach(function(w){var c=lines[lines.length-1];if((c+' '+w).trim().length<=cpl)lines[lines.length-1]=(c+' '+w).trim();else lines.push(w)});
+    if(lines.length<=2)break}
+  lines=lines.slice(0,3);var yy=yB+50+0.72*fa;
+  lines.forEach(function(t){s+='<text x="'+cx+'" y="'+yy+'" font-size="'+fa+'" font-weight="700" text-anchor="middle">'+esc(t)+'</text>';yy+=Math.round(fa*1.1)});
+  if(l.marca){var fm=Math.min(42,Math.floor(lw/(String(l.marca).length*0.58)));s+='<text x="'+cx+'" y="'+(yy+6)+'" font-size="'+fm+'" fill="#333" text-anchor="middle">'+esc(l.marca)+'</text>';yy+=fm+10}
+  var ent=l.fecha?'Entrada '+dmy(l.fecha)+(l.inicial!=null&&l.inicial!==''?' · '+fmt(l.inicial)+' '+uni(l):''):'';
+  if(ent)s+='<text x="'+cx+'" y="'+(qBot-(l.cad?64:0)).toFixed(1)+'" font-size="24" fill="#333" text-anchor="middle">'+esc(ent)+'</text>';
+  if(l.cad)s+='<text x="'+cx+'" y="'+qBot.toFixed(1)+'" font-size="'+Math.min(50,Math.floor(lw/9.2))+'" font-weight="700" text-anchor="middle">CAD. '+esc(dmy(l.cad))+'</text>';
+  s+='<text x="'+cx+'" y="640" font-size="18" fill="#333" text-anchor="middle">Escanea para descontar un bote</text>';
+  return s+'</svg>'}
+function etiquetasHtml(items){
+  var css='@page{size:105mm 68mm;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#fff}.note{font:13px Arial;padding:10px 12px;color:#333;background:#eee}.l{width:105mm;height:68mm;break-after:page;page-break-after:always;overflow:hidden}.l:last-child{break-after:auto;page-break-after:auto}.l svg{width:105mm;height:68mm;display:block}@media screen{.l{margin:8px auto;box-shadow:0 0 0 1px #ccc}}@media print{.note{display:none}}',b='';
+  items.forEach(function(it){var sv=boteSvg(it.lot);for(var i=0;i<it.n;i++)b+='<div class="l">'+sv+'</div>'});
+  return '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Etiquetas de botes</title><style>'+css+'</style></head><body><div class="note">Imprime con Ctrl+P: papel 105 × 68 mm, márgenes ninguno y escala 100 %. Sale una etiqueta por página.</div>'+b+'</body></html>'}
 
+async function descargarBotePng(){
+  if(!S.dl){toast('La descarga no está disponible en esta vista.');return}
+  var ids=Object.keys(S.etq).filter(function(id){return S.lotes.has(id)&&S.etq[id]>0});
+  if(ids.length!==1){toast('Marca un solo lote para descargar el PNG.');return}
+  var l=S.lotes.get(ids[0]);
+  try{await S.dl.save({filename:'etiqueta-bote-'+String(l.lote).replace(/[^A-Za-z0-9_-]/g,'_')+'.png',data:await svgToPng(boteSvg(l))});toast('Etiqueta descargada')}
+  catch(e){if(!e||e.code!=='declined')toast('No se pudo descargar: '+(e&&e.message||e))}}
 async function descargarEtiquetas(){
   if(!S.dl){toast('La descarga no está disponible en esta vista.');return}
   var items=[],total=0;
   Object.keys(S.etq).forEach(function(id){var l=S.lotes.get(id);if(l&&S.etq[id]>0){items.push({lot:l,n:S.etq[id]});total+=S.etq[id]}});
   if(!items.length){toast('Marca algún lote.');return}
   if(total>400){toast('Son demasiadas etiquetas de una vez (máximo 400).');return}
-  try{await S.dl.save({filename:'etiquetas-lotes.html',data:etiquetasHtml(items,S.etqSize)});toast('Etiquetas descargadas')}
+  try{await S.dl.save({filename:'etiquetas-lotes.html',data:etiquetasHtml(items)});toast('Etiquetas descargadas')}
   catch(e){if(!e||e.code!=='declined')toast('No se pudo descargar: '+(e&&e.message||e))}}
 
 function bindEtq(){
-  $('#etq-size').value=S.etqSize;
-  $('#etq-size').addEventListener('change',function(){S.etqSize=this.value});
+  $('#etq-png').addEventListener('click',descargarBotePng);
   $('#etq-q').addEventListener('input',function(){S.etqQ=this.value;renderEtiquetas()});
   $('#etq-dl').addEventListener('click',descargarEtiquetas);
   $('#etq-none').addEventListener('click',function(){S.etq={};renderEtiquetas()});
@@ -1213,11 +1231,17 @@ function movInfo(l){
     if(m.tipo==='ENTRADAS'){if(!o.loteProv)o.loteProv=m.loteProv||'';if(!o.albaran)o.albaran=m.albaran||''}
     else if(m.tipo==='SALIDAS'&&m.fecha&&ini>0&&+m.stockAntes>=ini&&(!o.inicioUso||m.fecha<o.inicioUso))o.inicioUso=m.fecha});
   return o}
+/* el inicio de uso es del lote: vale para cualquier etiqueta y máquina */
+function usoLote(l){return l?(l.inicioUso||movInfo(l).inicioUso||''):''}
+async function setUsoLote(code,val){
+  var lot=S.byKey.get(lk(code));if(!lot||!S.db||!/^\d{4}-\d{2}-\d{2}$/.test(val||''))return false;
+  try{await S.db.doc('lotes/'+lot.id).update({inicioUso:val});lot.inicioUso=val;toast('Inicio de uso de '+lot.lote+': '+dmy(val));return true}
+  catch(e){toast('No se pudo guardar el inicio de uso: '+(e&&e.message||e));return false}}
 function detOf(e){
   var d=S.sem.det[e.key]||{},l=e.lot,mv=e.gone?{}:movInfo(l);
   return {loteProv:d.loteProv!=null?d.loteProv:(l.loteProv||mv.loteProv||''),
     albaran:d.albaran!=null?d.albaran:(l.albaran||mv.albaran||''),
-    inicioUso:d.inicioUso!=null?d.inicioUso:(l.inicioUso||mv.inicioUso||'')}}
+    inicioUso:usoLote(S.byKey.get(lk(l.lote))||l)||d.inicioUso||''}}
 
 function enSem(k){return ZSEM.some(function(z){return z.k===k})}
 function semEntries(){
@@ -1259,7 +1283,7 @@ function semRow(e){
       h+='<div class="zdet">'+
         '<div class="f"><label for="'+id0+'-p">Lote fabricante</label><input id="'+id0+'-p" class="mono" data-wdet="'+k+'|loteProv" value="'+esc(d.loteProv)+'" autocomplete="off"></div>'+
         '<div class="f"><label for="'+id0+'-a">Albarán</label><input id="'+id0+'-a" class="mono" data-wdet="'+k+'|albaran" value="'+esc(d.albaran)+'" autocomplete="off"></div>'+
-        '<div class="f"><label for="'+id0+'-u">Inicio de uso</label><input type="date" id="'+id0+'-u" data-wdet="'+k+'|inicioUso" value="'+esc(d.inicioUso)+'"></div></div>'}}
+        '<div class="f"><label for="'+id0+'-u">Inicio de uso (único del lote)</label><input type="date" id="'+id0+'-u" data-wdet="'+k+'|inicioUso" value="'+esc(d.inicioUso)+'"></div></div>'}}
   return h+'</div>'}
 
 function renderSemana(){
@@ -1366,7 +1390,7 @@ var MAQS=[{c:'R7',n:'Rapida 7'},{c:'R5',n:'Rapida 5'}];
 var GAMAS=[{n:'NUTRIPACK',t:'CONVENCIONAL',re:/NUTRIPACK/},{n:'SUNPAK',t:'CONVENCIONAL',re:/SUNPAK/},{n:'STARLUXE',t:'UV',re:/STARLUXE/},{n:'OSF',t:'UV',re:/^OSF$/},{n:'LITHO PACK',t:'UV',re:/^(LITHO PACK|SP)$/}];
 var MQ={sem:'',m:{},prev:null,del:null,mode:'mq',n:2};
 function gamaDef(n){return GAMAS.find(function(g){return g.n===n})}
-function mqSt(c){return MQ.m[c]||(MQ.m[c]={gama:'',sel:{},uso:{},key:'',desde:'',free:{}})}
+function mqSt(c){return MQ.m[c]||(MQ.m[c]={gama:'',sel:{},uso:{},fix:{},key:'',desde:'',free:{}})}
 function mqId(sem,c,g){return docId(sem+'_'+c+'_'+String(g).replace(/\s+/g,''))}
 function mqDoc(c,g){return S.etqs.find(function(x){return x.id===mqId(MQ.sem,c,g)})}
 function mqLot(code){return S.byKey.get(lk(code))}
@@ -1402,10 +1426,10 @@ function mqSnap(c,code){
   var st=mqSt(c),l=mqLot(code);
   if(l){var mv=movInfo(l);
     return {lote:l.lote,articulo:l.articulo||'',marca:l.marca||'',cliente:l.cliente||'',tipo:l.tipo||'',loteProv:l.loteProv||mv.loteProv||'',albaran:l.albaran||mv.albaran||'',
-      inicial:l.inicial==null?null:Number(l.inicial),fecha:l.fecha||'',inicioUso:st.uso[code]||l.inicioUso||mv.inicioUso||'',cad:l.cad||''}}
+      inicial:l.inicial==null?null:Number(l.inicial),fecha:l.fecha||'',inicioUso:usoLote(l)||st.uso[code]||'',cad:l.cad||''}}
   var doc=mqDoc(c,st.gama),f=null;
   (doc&&doc.revs||[]).forEach(function(r){r.zonas.forEach(function(z){z.lotes.forEach(function(x){if(x.lote===code)f=Object.assign({},x)})})});
-  if(f&&st.uso[code])f.inicioUso=st.uso[code];return f}
+  if(f&&st.uso[code]&&!f.inicioUso)f.inicioUso=st.uso[code];return f}
 function mqZonas(c){
   var st=mqSt(c);
   return MZONAS.map(function(z){
@@ -1428,7 +1452,7 @@ function mqLabel(doc,i){
   var r=doc.revs[i],prev=i>0?doc.revs[i-1]:null,hl={},old={},z=JSON.parse(JSON.stringify(r.zonas)).filter(function(q){return MZONAS.some(function(m){return m.k===q.k})});
   if(prev){prev.zonas.forEach(function(q){q.lotes.forEach(function(l){old[l.lote]=1})});r.zonas.forEach(function(q){q.lotes.forEach(function(l){if(!old[l.lote])hl[l.lote]=1})})}
   z.forEach(function(q){q.lotes.forEach(function(l){var cur=S.byKey.get(lk(l.lote));if(!cur)return;
-    ['loteProv','albaran'].forEach(function(k){if(!l[k]&&cur[k])l[k]=cur[k]})})});
+    ['loteProv','albaran'].forEach(function(k){if(!l[k]&&cur[k])l[k]=cur[k]});var u=usoLote(cur);if(u)l.inicioUso=u})});
   return {semana:doc.semana,maq:doc.maq,gama:doc.gama,rev:r.rev,desde:r.desde,esRev:i>0,zonas:z,hl:hl,cambios:r.cambios||[],creado:r.creado,actualizado:r.creado}}
 
 function mqBlock(m){
@@ -1443,10 +1467,11 @@ function mqBlock(m){
     var sel=st.sel[z.k]||[],cands=mqCands(z.k,g).filter(function(l){return sel.indexOf(l.lote)<0});
     h+='<div class="zona" style="background:var(--bg)"><header><h3>'+esc(z.k==='osf'?'B C M Y · '+g.n:z.n)+'</h3><span class="hint">'+sel.length+(sel.length===1?' lote':' lotes')+'</span></header>';
     sel.forEach(function(code){
-      var l=mqLot(code),sn=mqSnap(m.c,code)||{lote:code,articulo:'',marca:''},uso=st.uso[code]||(l&&l.inicioUso)||'';
+      var l=mqLot(code),sn=mqSnap(m.c,code)||{lote:code,articulo:'',marca:''},fijo=usoLote(l),uso=fijo||st.uso[code]||'';
       h+='<div class="zlot"><div class="row" style="justify-content:space-between;gap:8px"><span><b class="mono">'+esc(code)+'</b> <small>'+esc((sn.articulo||'')+(l?' · stock '+fmt(l.stock)+' '+uni(l):' · sin stock'))+'</small>'+(camSet[code]?' <span class="pill ent">cambio</span>':'')+'</span>'+
         '<button class="ghost" style="min-height:38px;padding:4px 12px" data-mqdel="'+m.c+'|'+z.k+'|'+esc(code)+'" aria-label="Quitar '+esc(code)+'">✕</button></div>'+
-        '<div class="f"><label for="mq-u-'+m.c+'-'+esc(String(code).replace(/[^A-Za-z0-9]/g,'_'))+'">Comienzo de uso</label><input type="date" id="mq-u-'+m.c+'-'+esc(String(code).replace(/[^A-Za-z0-9]/g,'_'))+'" data-mquso="'+m.c+'|'+esc(code)+'" value="'+esc(uso)+'"></div></div>'});
+        (fijo&&!st.fix[code]?'<div class="row" style="justify-content:space-between"><span class="hint">Inicio de uso: <b>'+dmy(fijo)+'</b> (único del lote)</span><button class="link" data-mqfix="'+m.c+'|'+esc(code)+'" style="padding:4px 6px">Corregir</button></div>':
+          '<div class="f"><label for="mq-u-'+m.c+'-'+esc(String(code).replace(/[^A-Za-z0-9]/g,'_'))+'">Comienzo de uso'+(fijo?' (corrección: vale para todas las etiquetas)':'')+'</label><input type="date" id="mq-u-'+m.c+'-'+esc(String(code).replace(/[^A-Za-z0-9]/g,'_'))+'" data-mquso="'+m.c+'|'+esc(code)+'" value="'+esc(uso)+'"></div>')+'</div>'});
     if(!sel.length)h+='<p class="hint">Ningún lote en esta zona.</p>';
     h+='<div class="row"><select data-mqadd="'+m.c+'|'+z.k+'" style="flex:1;min-width:0" aria-label="Añadir lote a '+esc(z.n)+'"><option value="">Añadir lote…</option>'+
       cands.map(function(l){return '<option value="'+esc(l.lote)+'">'+esc(l.lote+' · '+(z.k==='osf'?colorLetra(l.articulo)+' ':'')+l.articulo+' · '+fmt(l.stock)+' '+uni(l)+(l.cad?' · cad '+dmy(l.cad):''))+'</option>'}).join('')+'</select></div>';
@@ -1527,12 +1552,15 @@ function bindMq(){
     if(el.id==='mq-sem'){MQ.sem=semNorm(el.value);MAQS.forEach(function(m){mqSt(m.c).key=''});renderMq();return}
     if(el.dataset.mqg!=null){var st=mqSt(el.dataset.mqg);st.gama=el.value;st.key='';renderMq();return}
     if(el.dataset.mqadd&&el.value){p=el.dataset.mqadd.split('|');mqAdd(p[0],p[1],el.value);return}
-    if(el.dataset.mquso){p=el.dataset.mquso.split('|');mqSt(p[0]).uso[p[1]]=el.value;renderMq();return}
+    if(el.dataset.mquso){p=el.dataset.mquso.split('|');var sx=mqSt(p[0]);
+      if(usoLote(mqLot(p[1]))&&el.value){setUsoLote(p[1],el.value).then(function(){sx.fix[p[1]]=false;renderMq()});return}
+      sx.uso[p[1]]=el.value;renderMq();return}
     if(el.dataset.mqdesde){mqSt(el.dataset.mqdesde).desde=el.value;return}});
   host.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&ev.target.dataset&&ev.target.dataset.mqfree){ev.preventDefault();var p=ev.target.dataset.mqfree.split('|');mqAdd(p[0],p[1],ev.target.value)}});
   host.addEventListener('click',function(ev){
     var b=ev.target.closest('button');if(!b)return;var d=b.dataset,p;
     if(d.mqdel){p=d.mqdel.split('|');var st=mqSt(p[0]);st.sel[p[1]]=(st.sel[p[1]]||[]).filter(function(x){return x!==p[2]});renderMq()}
+    else if(d.mqfix){p=d.mqfix.split('|');mqSt(p[0]).fix[p[1]]=true;renderMq()}
     else if(d.mqfreeadd){p=d.mqfreeadd.split('|');mqAdd(p[0],p[1],mqSt(p[0]).free[p[1]])}
     else if(d.mqsave)mqGuardar(d.mqsave);
     else if(d.mqview){var st2=mqSt(d.mqview);MQ.prev={id:mqId(MQ.sem,d.mqview,st2.gama),i:99};renderMq()}
@@ -1587,7 +1615,7 @@ function etiquetaSvg(d){
   var qx=Math.floor((1050-18-box)/1.25)*1.25,qy=Math.max(5,Math.round((680-box)/2.5)*1.25),path='',x,y;
   for(y=0;y<n;y++)for(x=0;x<n;x++)if(q.modules[y][x])path+='M'+x+' '+y+'h1v1h-1z';
   var emit=d.actualizado||d.creado,lw=qx-30,s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 680" width="1050" height="680" font-family="'+F+'">';
-  s+='<rect x="0" y="0" width="1050" height="680" fill="#fff"/><rect x="5" y="5" width="1040" height="670" rx="26" fill="none" stroke="#000" stroke-width="6"/>';
+  s+='<rect x="0" y="0" width="1050" height="680" fill="#fff"/><rect x="8" y="8" width="1034" height="664" rx="26" fill="none" stroke="#000" stroke-width="3.75" stroke-dasharray="0.01 10" stroke-linecap="round"/>';
   s+='<svg x="'+qx+'" y="'+qy+'" width="'+box+'" height="'+box+'" viewBox="'+(-Q)+' '+(-Q)+' '+(n+2*Q)+' '+(n+2*Q)+'" shape-rendering="crispEdges"><rect x="'+(-Q)+'" y="'+(-Q)+'" width="'+(n+2*Q)+'" height="'+(n+2*Q)+'" fill="#fff"/><path d="'+path+'" fill="#000"/></svg>';
   s+='<text x="30" y="62" font-size="'+Math.min(46,Math.floor(lw/6.6))+'" font-weight="700" letter-spacing="3">ARTEXIXONA</text>';
   s+='<text x="31" y="92" font-size="19" letter-spacing="1">TRAZABILIDAD DE TINTAS</text>';
@@ -1638,7 +1666,7 @@ function ensDoc(){
   var d=S.semanas.find(function(x){return x.semana===S.ens});if(!d)return d;
   var c=JSON.parse(JSON.stringify(d));
   (c.zonas||[]).forEach(function(z){(z.lotes||[]).forEach(function(l){var cur=S.byKey.get(lk(l.lote));if(!cur)return;
-    ['loteProv','albaran','inicioUso'].forEach(function(k){if(!l[k]&&cur[k])l[k]=cur[k]})})});
+    ['loteProv','albaran'].forEach(function(k){if(!l[k]&&cur[k])l[k]=cur[k]});var u=usoLote(cur);if(u)l.inicioUso=u})});
   return c}
 function ensRows(d){var r=[];(d.zonas||[]).forEach(function(z){(z.lotes||[]).forEach(function(l){
   r.push([d.semana,z.n,l.articulo,l.marca,l.cliente,l.lote,l.loteProv||'',l.albaran||'',l.inicial==null?'':l.inicial,l.fecha||'',l.inicioUso||'',l.cad||''])})});return r}
@@ -1694,7 +1722,9 @@ function bindSemana(){
     if(el.dataset.wsel!=null){semToggle(el.dataset.wsel,el.checked);return}
     if(el.dataset.wdet){
       var v=el.dataset.wdet,i=v.lastIndexOf('|'),key=v.slice(0,i),f=v.slice(i+1),val=el.value.trim();
-      if(f!=='inicioUso')val=val.toUpperCase();
+      if(f==='inicioUso'){var lt=S.lotes.get(key);
+        if(lt&&val){setUsoLote(lt.lote,val).then(renderSemana);return}}
+      else val=val.toUpperCase();
       (S.sem.det[key]=S.sem.det[key]||{})[f]=val;renderSemana()}});
   host.addEventListener('click',function(ev){
     var b=ev.target.closest('button');if(!b)return;
